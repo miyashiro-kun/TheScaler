@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1'}
+      - name: Fetch ncnn and models
+        run: |
+          V=20250503
+          curl -fsSL -o ncnn.zip https://github.com/Tencent/ncnn/releases/download/$V/ncnn-$V-android-vulkan.zip
+          unzip -q ncnn.zip && mv ncnn-$V-android-vulkan ncnn
+          mkdir -p app/src/main/assets
+          for m in upscayl-standard-4x upscayl-lite-4x digital-art-4x high-fidelity-4x remacri-4x ultrasharp-4x ultramix-balanced-4x; do
+            for e in param bin; do
+              curl -fsSL -o app/src/main/assets/$m.$e https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/$m.$e
+            done
+          done
+      - name: Fetch Upscayl engine and compile its shaders
+        run: |
+          sudo apt-get update && sudo apt-get install -y glslang-tools
+          git clone https://github.com/upscayl/upscayl-ncnn u
+          git -C u checkout 0beb39028a0ddd83250e845b4c3333c0675e3b97
+          E=app/src/main/cpp/engine && mkdir -p $E
+          cp u/src/realesrgan.cpp u/src/realesrgan.h $E/
+          for s in preproc postproc preproc_tta postproc_tta; do
+            f=u/src/realesrgan_$s.comp
+            glslangValidator -V -s -x -o $E/realesrgan_$s.spv.hex.h $f
+            glslangValidator -DNCNN_fp16_storage=1 -V -s -x -o $E/realesrgan_${s}_fp16s.spv.hex.h $f
+            glslangValidator -DNCNN_fp16_storage=1 -DNCNN_int8_storage=1 -V -s -x -o $E/realesrgan_${s}_int8s.spv.hex.h $f
+          done
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: {name: apk, path: app/build/outputs/apk/debug/*.apk}
+      - name: Rename APK
+        run: mv app/build/outputs/apk/debug/*.apk TheScaler.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: The Scaler build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: TheScaler.apk
