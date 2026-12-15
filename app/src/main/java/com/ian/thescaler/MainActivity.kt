@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
@@ -33,14 +34,24 @@ class MainActivity : ComponentActivity() {
             val colors = if (android.os.Build.VERSION.SDK_INT >= 31) {
                 if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)
             } else if (dark) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) { Screen() }
+            MaterialTheme(colorScheme = colors) {
+                var tab by remember { mutableStateOf("main") }
+                var open by remember { mutableStateOf<Item?>(null) }
+                BackHandler(tab != "main") { if (open != null) open = null else tab = "main" }
+                // Main screen stays composed underneath so a running job is not cancelled.
+                Box(Modifier.fillMaxSize()) {
+                    Screen { tab = "gallery" }
+                    if (tab == "gallery") Surface(Modifier.fillMaxSize()) { Gallery({ tab = "main" }) { open = it } }
+                    open?.let { item -> Surface(Modifier.fillMaxSize()) { Viewer(item) { open = null } } }
+                }
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Screen() {
+fun Screen(onGallery: () -> Unit) {
     val c = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var uris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
@@ -56,7 +67,6 @@ fun Screen() {
     var tta by remember { mutableStateOf(false) }
     var format by remember { mutableStateOf("PNG") }
     var quality by remember { mutableFloatStateOf(90f) }
-    var split by remember { mutableFloatStateOf(0.5f) }
 
     fun work(block: suspend () -> Unit) {
         busy = true
@@ -80,19 +90,13 @@ fun Screen() {
         }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("The Scaler") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("The Scaler") }, actions = { TextButton(onGallery) { Text("Gallery") } }) }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp).fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             before?.let { b ->
-                // Before/after slider: drag to reveal the original on the left.
-                val a = after ?: b
-                Box(Modifier.fillMaxWidth().aspectRatio(b.width.toFloat() / b.height).clipToBounds()) {
-                    Image(a.asImageBitmap(), "Result", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                    if (after != null) Image(b.asImageBitmap(), "Original", Modifier.fillMaxSize().drawWithContent {
-                        clipRect(right = size.width * split) { this@drawWithContent.drawContent() }
-                    }, contentScale = ContentScale.FillBounds)
-                }
-                if (after != null) Slider(split, { split = it })
+                val a = after
+                if (a != null) Compare(b, a)
+                else Image(b.asImageBitmap(), "Selected image", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
             }
             Text(message)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -139,7 +143,7 @@ fun Screen() {
                         message = "Upscaling ${i + 1} of ${uris.size}… keep the app open"
                         val src = decode(c, u)
                         val out = upscale(c, src, o)
-                        save(c, out, o)
+                        save(c, out, o, src)
                         saved++
                         before = src; after = out
                     }

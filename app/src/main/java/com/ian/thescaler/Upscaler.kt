@@ -77,17 +77,45 @@ fun upscale(c: Context, src: Bitmap, o: Opts): Bitmap {
     return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, w * o.outScale, h * o.outScale, true)
 }
 
-fun save(c: Context, b: Bitmap, o: Opts) {
+fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap) {
     val (ext, mime, fmt) = when (o.format) {
         "JPG" -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
         "WEBP" -> Triple("webp", "image/webp", if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP)
         else -> Triple("png", "image/png", Bitmap.CompressFormat.PNG)
     }
+    val name = "${o.model.id}_${System.currentTimeMillis()}.$ext"
     val v = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "${o.model.id}_${System.currentTimeMillis()}.$ext")
+        put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, mime)
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/TheScaler")
     }
     val uri = checkNotNull(c.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v))
     checkNotNull(c.contentResolver.openOutputStream(uri)).use { check(b.compress(fmt, o.quality, it)) }
+    // Keep the original so the gallery can show before/after later.
+    File(c.filesDir, "originals").apply { mkdirs() }.let { d ->
+        File(d, "$name.png").outputStream().use { original.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }
+
+fun originalFile(c: Context, name: String) = File(File(c.filesDir, "originals"), "$name.png")
+
+fun listUpscaled(c: Context): List<Item> {
+    val out = mutableListOf<Item>()
+    c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
+        "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/TheScaler%"),
+        "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use {
+        while (it.moveToNext())
+            out += Item(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(0)), it.getString(1))
+    }
+    return out
+}
+
+class Item(val uri: Uri, val name: String)
+
+fun decodeFull(c: Context, uri: Uri): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val m = maxOf(info.size.width, info.size.height)
+        if (m > 4096) d.setTargetSize(info.size.width * 4096 / m, info.size.height * 4096 / m)
+    }
