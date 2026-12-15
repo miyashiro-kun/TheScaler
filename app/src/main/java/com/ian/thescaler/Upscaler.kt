@@ -12,6 +12,8 @@ import java.io.File
 
 object Native {
     init { System.loadLibrary("upscale") }
+    /** true = ask the running upscale to stop at the next tile; false = clear the request. */
+    external fun setCancel(v: Boolean)
     external fun upscale(param: String, bin: String, pixels: IntArray, w: Int, h: Int,
                          scale: Int, tile: Int, tta: Boolean): IntArray?
 }
@@ -72,7 +74,7 @@ fun upscale(c: Context, src: Bitmap, o: Opts): Bitmap {
     src.getPixels(px, 0, w, 0, 0, w, h)
     val s = o.model.scale
     val res = checkNotNull(Native.upscale(param, bin, px, w, h, s, o.tile, o.tta)) {
-        "Upscaling failed. A Vulkan GPU is required, or try a smaller tile size." }
+        t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.") }
     val big = Bitmap.createBitmap(res, w * s, h * s, Bitmap.Config.ARGB_8888)
     return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, w * o.outScale, h * o.outScale, true)
 }
