@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light window background + transparent bars so there is no black flash at launch. -->
+    <style name="Theme.TheScaler" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF1EEFF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

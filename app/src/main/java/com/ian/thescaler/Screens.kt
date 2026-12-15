@@ -1,0 +1,416 @@
+package com.ian.thescaler
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+private val Orbs = listOf(
+    0xFFB9ABFFL to 0xFF7B6CF6L, 0xFFFFC3E1L to 0xFFE85D9AL, 0xFF9FE7D8L to 0xFF1FAE95L,
+    0xFFFFD2B3L to 0xFFF0794AL, 0xFFA9CCFFL to 0xFF3E8BFFL, 0xFFD9C2FFL to 0xFFA25BEAL,
+    0xFFCFD8E6L to 0xFF64748BL,
+)
+
+// ------------------------------------------------------------------ Home
+
+@Composable
+fun ModelCard(m: Model, index: Int, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val dark = LocalDark.current
+    val (light, strong) = Orbs[index % Orbs.size]
+    GlassCard(
+        Modifier.width(170.dp).height(136.dp),
+        tint = if (selected) (if (dark) cs.primary else cs.primaryContainer) else null,
+        borderColor = if (selected) cs.primary else null,
+        onClick = onClick
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.size(64.dp).align(Alignment.TopEnd).offset(x = 14.dp, y = (-14).dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(light), Color(strong))))
+            )
+            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.fillMaxWidth(0.72f)) {
+                    Text(
+                        m.label.removeSuffix(" (custom)"), maxLines = 2, color = cs.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Text(DESC[m.id] ?: "Custom model", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "${m.scale}×", color = cs.primary, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.background(cs.primary.copy(alpha = 0.12f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                    if (selected) Icon(Icons.Filled.CheckCircle, "Selected", tint = cs.primary, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(
+    models: List<Model>, selected: Model, onSelect: (Model) -> Unit, onPick: () -> Unit,
+    onOpen: (Item) -> Unit, onSeeAll: () -> Unit, refresh: Int, bottomSpace: Dp,
+) {
+    val cs = MaterialTheme.colorScheme
+    val recent = rememberUpscaled(refresh, 10)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = bottomSpace),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(cs.primary, cs.tertiary))), Alignment.Center) {
+                Text("S", color = cs.onPrimary, fontWeight = FontWeight.Bold)
+            }
+            Text("The Scaler", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+        }
+        Text(
+            "Make your photos\nsharper", Modifier.padding(horizontal = 20.dp), color = cs.onBackground,
+            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold)
+        )
+        GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), RoundedCornerShape(28.dp), onClick = onPick) {
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Choose photos", color = cs.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
+                    Text("JPG, PNG or WEBP. Pick several for a batch.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Model: ${selected.label.removeSuffix(" (custom)")}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                }
+                Orb(Modifier.size(92.dp))
+            }
+        }
+        SectionTitle("Models", Modifier.padding(horizontal = 20.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            models.forEachIndexed { i, m -> ModelCard(m, i, m.id == selected.id) { onSelect(m) } }
+        }
+        Row(
+            Modifier.padding(start = 20.dp, end = 12.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionTitle("Recent projects")
+            if (recent.isNotEmpty()) TextButton(onSeeAll) { Text("See all") }
+        }
+        if (recent.isEmpty()) {
+            GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+                Text("Nothing upscaled yet. Tap + to start.", Modifier.padding(20.dp), color = cs.onSurfaceVariant)
+            }
+        } else {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(recent) { Thumb(it, Modifier.size(130.dp), onOpen) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ History
+
+@Composable
+fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val list = rememberUpscaled(refresh, 500)
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(
+            "History", "${list.size} upscaled image${if (list.size == 1) "" else "s"}",
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
+        )
+        if (list.isEmpty()) {
+            GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+                Text("No upscaled images yet. Tap + to choose photos.", Modifier.padding(20.dp), color = cs.onSurfaceVariant)
+            }
+        } else {
+            LazyVerticalGrid(
+                GridCells.Adaptive(110.dp), Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(list.size) { i -> Thumb(list[i], Modifier.fillMaxWidth(), onOpen) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Settings
+
+@Composable
+fun SettingsScreen(
+    prefs: Prefs, models: List<Model>, selected: Model, onSelect: (Model) -> Unit,
+    onImport: () -> Unit, onDelete: (Model) -> Unit, message: String, busy: Boolean, bottomSpace: Dp,
+) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("Settings", "Models and performance")
+
+        SectionTitle("Models")
+        GlassCard(Modifier.fillMaxWidth()) {
+            models.forEach { m ->
+                ListItem(
+                    headlineContent = { Text(m.label) },
+                    supportingContent = { Text(DESC[m.id] ?: "Custom model, ${m.scale}×") },
+                    leadingContent = { RadioButton(m.id == selected.id, { onSelect(m) }) },
+                    trailingContent = {
+                        if (m.custom) IconButton({ onDelete(m) }, enabled = !busy) { Icon(Icons.Filled.Delete, "Delete model") }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { onSelect(m) }
+                )
+            }
+            FilledTonalButton(onImport, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy) { Text("Import custom model (.param + .bin)") }
+            Text(
+                "For models that are not 4×, put x2 or 2x in the file name. $message",
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+            )
+        }
+
+        SectionTitle("Performance")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Tile size: ${prefs.tile.toInt()}", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text("Lower values use less memory but are slower.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Slider(prefs.tile, { prefs.updateTile(it) }, valueRange = 50f..400f, steps = 6)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("TTA mode", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                        Text("Better quality, about 8× slower", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Switch(prefs.tta, { prefs.updateTta(it) })
+                }
+            }
+        }
+
+        SectionTitle("Output")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallLabel("Default scale")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2, 3, 4).forEach { FilterChip(prefs.outScale == it, { prefs.updateOutScale(it) }, { Text(if (it == 4) "4× (best)" else "$it×") }) }
+                }
+                SmallLabel("Default format")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("PNG", "JPG", "WEBP").forEach { FilterChip(prefs.format == it, { prefs.updateFormat(it) }, { Text(it) }) }
+                }
+                if (prefs.format != "PNG") {
+                    SmallLabel("Quality: ${prefs.quality.toInt()}%")
+                    Slider(prefs.quality, { prefs.updateQuality(it) }, valueRange = 50f..100f)
+                }
+            }
+        }
+
+        SectionTitle("About")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("The Scaler $version", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    "Unofficial port based on Upscayl (AGPL-3.0). Engine: upscayl-ncnn, Real-ESRGAN and ncnn.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+                TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/miyashiro-kun/TheScaler"))) }) {
+                    Text("Source code")
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Theme
+
+@Composable
+fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val canDynamic = Build.VERSION.SDK_INT >= 31
+    val dyn = prefs.dynamic && canDynamic
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("Theme", "Make it yours")
+
+        SectionTitle("Mode")
+        Segmented(listOf("System", "Light", "Dark"), prefs.mode, { prefs.updateMode(it) })
+
+        SectionTitle("Accent color")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().alpha(if (dyn) 0.4f else 1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Accents.forEachIndexed { i, (name, col) ->
+                        val sel = i == prefs.accent
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape)
+                                .border(2.dp, if (sel) col else Color.Transparent, CircleShape)
+                                .clickable(enabled = !dyn) { prefs.updateAccent(i) }
+                                .padding(5.dp).clip(CircleShape).background(col)
+                                .semantics { contentDescription = name },
+                            Alignment.Center
+                        ) { if (sel) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                if (canDynamic) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Material You colors", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                        Text("Use your wallpaper colors (Android 12+)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Switch(prefs.dynamic, { prefs.updateDynamic(it) })
+                }
+            }
+        }
+
+        SectionTitle("Look")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Card transparency", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Slider(prefs.glass, { prefs.updateGlass(it) }, valueRange = 0f..1f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Gradient background", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                        Text("Turn off for a plain background", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Switch(prefs.gradient, { prefs.updateGradient(it) })
+                }
+            }
+        }
+        TextButton({ prefs.resetTheme() }) { Text("Reset theme") }
+    }
+}
+
+// ------------------------------------------------------------------ Editor and Result
+
+@Composable
+fun EditorScreen(
+    count: Int, before: Bitmap?, models: List<Model>, model: Model, onModel: (Model) -> Unit,
+    outScale: Int, onScale: (Int) -> Unit, busy: Boolean, message: String,
+    onBack: () -> Unit, onReset: () -> Unit, onUpscale: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize()) {
+        TopRow(if (count > 1) "$count images" else "Edit", onBack, !busy) {
+            TextButton(onReset, enabled = !busy) { Text("Reset") }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(6.dp), Alignment.Center) {
+                if (before != null) {
+                    Image(
+                        remember(before) { before.asImageBitmap() }, "Selected image",
+                        Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit
+                    )
+                } else LinearProgressIndicator(Modifier.fillMaxWidth().padding(40.dp))
+            }
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallLabel("Scale factor")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3, 4).forEach { FilterChip(outScale == it, { onScale(it) }, { Text(if (it == 4) "4× (best)" else "$it×") }, enabled = !busy) }
+                    }
+                    if (before != null) Text(
+                        "Result: ${before.width * outScale} × ${before.height * outScale}",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
+                    SmallLabel("Model")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        models.forEach { FilterChip(it.id == model.id, { onModel(it) }, { Text(it.label.removeSuffix(" (custom)")) }, enabled = !busy) }
+                    }
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
+        }
+        PrimaryButton("Upscale now", Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && before != null, onClick = onUpscale)
+    }
+}
+
+@Composable
+fun ResultScreen(
+    before: Bitmap, after: Bitmap, format: String, onFormat: (String) -> Unit, quality: Float, onQuality: (Float) -> Unit,
+    busy: Boolean, message: String, saved: Boolean, onBack: () -> Unit, onShare: () -> Unit, onSave: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize()) {
+        TopRow("Result ready", onBack, !busy) {
+            GlassIconButton(onShare, enabled = !busy) { Icon(Icons.Filled.Share, "Share", tint = cs.onSurface) }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Compare(before, after)
+            Text("Drag the line to compare", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SmallLabel("Resolution upgrade")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("${before.width} × ${before.height}", color = cs.onSurface)
+                        Text("→", color = cs.onSurfaceVariant)
+                        Text("${after.width} × ${after.height}", style = MaterialTheme.typography.titleLarge, color = cs.primary)
+                    }
+                    Text(
+                        "%.1f MP → %.1f MP".format(before.width * before.height / 1e6, after.width * after.height / 1e6),
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
+                }
+            }
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallLabel("Format and quality")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("PNG", "JPG", "WEBP").forEach { FilterChip(format == it, { onFormat(it) }, { Text(if (it == "PNG") "PNG (lossless)" else it) }) }
+                    }
+                    if (format != "PNG") {
+                        SmallLabel("Quality: ${quality.toInt()}%")
+                        Slider(quality, onQuality, valueRange = 50f..100f)
+                    }
+                }
+            }
+            if (message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
+        }
+        PrimaryButton(if (saved) "Saved" else "Save to gallery", Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && !saved, onClick = onSave)
+    }
+}
