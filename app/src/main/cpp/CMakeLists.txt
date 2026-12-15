@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(upscale CXX)
+find_package(ncnn REQUIRED)
+add_library(upscale SHARED upscale.cpp engine/realesrgan.cpp)
+target_include_directories(upscale PRIVATE engine)
+target_link_libraries(upscale ncnn)
+target_link_options(upscale PRIVATE -Wl,-z,max-page-size=16384)
