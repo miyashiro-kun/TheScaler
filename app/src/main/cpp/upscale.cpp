@@ -1,7 +1,14 @@
 // JNI bridge to Upscayl's engine (upscayl-ncnn, realesrgan.cpp)
 #include <jni.h>
 #include <vector>
+#include <atomic>
 #include "realesrgan.h"
+
+// Defined in the (patched) engine; the tile loop stops when this is true.
+extern std::atomic<bool> g_scaler_cancel;
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ian_thescaler_Native_setCancel(JNIEnv*, jobject, jboolean v) { g_scaler_cancel = (v == JNI_TRUE); }
 
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_ian_thescaler_Native_upscale(JNIEnv* env, jobject, jstring param, jstring bin,
