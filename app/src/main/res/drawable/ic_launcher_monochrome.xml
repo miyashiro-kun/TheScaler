@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Semua path diwarnai dengan warna tunggal (misal #000000), Android OS yang akan mewarnai ulang -->
+    
+    <!-- Sisi Kanan -->
+    <path
+        android:pathData="M54,14 C62,14 74,14 84,24 C94,34 94,46 94,54 C94,62 94,74 84,84 C74,94 62,94 54,94 C54,94 65,72 54,54 C43,36 54,14 54,14 Z"
+        android:fillColor="#000000"
+        android:fillAlpha="0.85"/>
+
+    <!-- Sisi Kiri (Simulasi Pixel Monokrom) -->
+    <path android:pathData="M24,24h20v56h-20z" android:fillColor="#000000" android:fillAlpha="0.3"/>
+    <path android:pathData="M24,24h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M36,24h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M30,30h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M42,30h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M30,36h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M24,42h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M36,42h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M24,48h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M42,48h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M30,54h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M30,60h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M24,66h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+    <path android:pathData="M30,72h6v6h-6z" android:fillColor="#000000" android:fillAlpha="0.6"/>
+
+    <!-- Garis Tengah -->
+    <path
+        android:pathData="M54,14 C54,14 43,36 54,54 C65,72 54,94 54,94"
+        android:strokeWidth="3.5"
+        android:strokeColor="#000000"/>
+
+    <!-- Tombol Slider -->
+    <path
+        android:pathData="M54,54m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0"
+        android:fillColor="#000000"/>
+    <path android:pathData="M51,51.5l-3.5,2.5l3.5,2.5z" android:fillColor="#FFFFFF" android:fillAlpha="0.8"/>
+    <path android:pathData="M57,51.5l3.5,2.5l-3.5,2.5z" android:fillColor="#FFFFFF" android:fillAlpha="0.8"/>
+
+    <!-- Kepala Android -->
+    <group android:translateX="68" android:translateY="26">
+        <path android:pathData="M4.5,2.5 L2.5,0.5" android:strokeWidth="1" android:strokeColor="#000000" android:strokeLineCap="round"/>
+        <path android:pathData="M11.5,2.5 L13.5,0.5" android:strokeWidth="1" android:strokeColor="#000000" android:strokeLineCap="round"/>
+        <path android:pathData="M1,7.5 A7,7 0,0 1,15 7.5 Z" android:fillColor="#000000"/>
+    </group>
+</vector>
