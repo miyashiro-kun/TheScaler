@@ -1,0 +1,76 @@
+package com.ian.thescaler
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+const val DEFAULT_PROFILE_NAME = "The Scaler"
+
+/** Persistent settings. Every value is Compose state, so the UI updates instantly. */
+class Prefs(c: Context) {
+    private val sp = c.getSharedPreferences("thescaler_prefs", Context.MODE_PRIVATE)
+
+    // Theme
+    var mode by mutableIntStateOf(sp.getInt("mode", 1))            // 0 system, 1 light, 2 dark
+        private set
+    var accent by mutableIntStateOf(sp.getInt("accent", 0))        // index in Accents
+        private set
+    var dynamic by mutableStateOf(sp.getBoolean("dynamic", false)) // Material You (Android 12+)
+        private set
+    var glass by mutableFloatStateOf(sp.getFloat("glass", 0.5f))   // card transparency 0..1
+        private set
+    var gradient by mutableStateOf(sp.getBoolean("gradient", true))
+        private set
+
+    // Engine
+    var tile by mutableFloatStateOf(sp.getFloat("tile", 100f))
+        private set
+    var tta by mutableStateOf(sp.getBoolean("tta", false))
+        private set
+
+    // Output defaults
+    var outScale by mutableIntStateOf(sp.getInt("outScale", 4))
+        private set
+    var format by mutableStateOf(sp.getString("format", "PNG") ?: "PNG")
+        private set
+    var quality by mutableFloatStateOf(sp.getFloat("quality", 90f))
+        private set
+    var modelId by mutableStateOf(sp.getString("modelId", "") ?: "")
+        private set
+
+    // Profile (home header)
+    var profileName by mutableStateOf(sp.getString("profileName", DEFAULT_PROFILE_NAME) ?: DEFAULT_PROFILE_NAME)
+        private set
+    var profileHasImage by mutableStateOf(sp.getBoolean("profileHasImage", false))
+        private set
+    var profileRev by mutableIntStateOf(sp.getInt("profileRev", 0))    // bump to reload the photo
+        private set
+
+    fun updateProfileName(v: String) {
+        val n = v.trim().ifEmpty { DEFAULT_PROFILE_NAME }
+        profileName = n; sp.edit().putString("profileName", n).apply()
+    }
+    fun updateProfileImage(has: Boolean) {
+        profileHasImage = has; profileRev += 1
+        sp.edit().putBoolean("profileHasImage", has).putInt("profileRev", profileRev).apply()
+    }
+
+    fun updateMode(v: Int) { mode = v; sp.edit().putInt("mode", v).apply() }
+    fun updateAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
+    fun updateDynamic(v: Boolean) { dynamic = v; sp.edit().putBoolean("dynamic", v).apply() }
+    fun updateGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
+    fun updateGradient(v: Boolean) { gradient = v; sp.edit().putBoolean("gradient", v).apply() }
+    fun updateTile(v: Float) { tile = v; sp.edit().putFloat("tile", v).apply() }
+    fun updateTta(v: Boolean) { tta = v; sp.edit().putBoolean("tta", v).apply() }
+    fun updateOutScale(v: Int) { outScale = v; sp.edit().putInt("outScale", v).apply() }
+    fun updateFormat(v: String) { format = v; sp.edit().putString("format", v).apply() }
+    fun updateQuality(v: Float) { quality = v; sp.edit().putFloat("quality", v).apply() }
+    fun updateModelId(v: String) { modelId = v; sp.edit().putString("modelId", v).apply() }
+
+    fun resetTheme() {
+        updateMode(1); updateAccent(0); updateDynamic(false); updateGlass(0.5f); updateGradient(true)
+    }
+}
