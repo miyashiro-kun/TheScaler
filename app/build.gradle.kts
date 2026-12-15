@@ -12,8 +12,8 @@ android {
         minSdk = 29
         targetSdk = 35
         // CI passes VERSION_CODE (run number) so every new build can be installed over the previous one.
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "0.1"
+        versionCode = (System.getenv("VERSION_CODE") ?: "11").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "11"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-Dncnn_DIR=${rootDir}/ncnn/arm64-v8a/lib/cmake/ncnn" } }
     }
