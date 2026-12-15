@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Area Smooth Teal / Kanan (Sisi HD) -->
+    <path
+        android:pathData="M54,14 C62,14 74,14 84,24 C94,34 94,46 94,54 C94,62 94,74 84,84 C74,94 62,94 54,94 C54,94 65,72 54,54 C43,36 54,14 54,14 Z"
+        android:fillColor="#00BFA5"/>
+
+    <!-- Area Pixel / Kiri (Sisi Mosaic) -->
+    <!-- Baris 1-5 Kotak Pixel Teal-Mint bervariasi -->
+    <path android:pathData="M24,24h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M30,24h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M36,24h6v6h-6z" android:fillColor="#00796B"/>
+    <path android:pathData="M42,24h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M24,30h6v6h-6z" android:fillColor="#00897B"/>
+    <path android:pathData="M30,30h6v6h-6z" android:fillColor="#64FFDA"/>
+    <path android:pathData="M36,30h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M42,30h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M24,36h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M30,36h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M36,36h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M42,36h6v6h-6z" android:fillColor="#00796B"/>
+    <path android:pathData="M24,42h6v6h-6z" android:fillColor="#00796B"/>
+    <path android:pathData="M30,42h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M36,42h6v6h-6z" android:fillColor="#64FFDA"/>
+    <path android:pathData="M42,42h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M24,48h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M30,48h6v6h-6z" android:fillColor="#00897B"/>
+    <path android:pathData="M36,48h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M42,48h6v6h-6z" android:fillColor="#64FFDA"/>
+    <path android:pathData="M24,54h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M30,54h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M36,54h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M42,54h6v6h-6z" android:fillColor="#00796B"/>
+    <path android:pathData="M24,60h6v6h-6z" android:fillColor="#00897B"/>
+    <path android:pathData="M30,60h6v6h-6z" android:fillColor="#64FFDA"/>
+    <path android:pathData="M36,60h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M24,66h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M30,66h6v6h-6z" android:fillColor="#00BFA5"/>
+    <path android:pathData="M24,72h6v6h-6z" android:fillColor="#004D40"/>
+    <path android:pathData="M30,72h6v6h-6z" android:fillColor="#1DE9B6"/>
+    <path android:pathData="M24,78h6v6h-6z" android:fillColor="#00796B"/>
+
+    <!-- Garis Pembagi Melengkung -->
+    <path
+        android:pathData="M54,14 C54,14 43,36 54,54 C65,72 54,94 54,94"
+        android:strokeWidth="3.5"
+        android:strokeColor="#0A2924"/>
+
+    <!-- Slider Handle (Lingkaran Tengah) -->
+    <path
+        android:pathData="M54,54m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0"
+        android:fillColor="#0A2924"/>
+    <!-- Panah Kiri-Kanan -->
+    <path android:pathData="M51,51.5l-3.5,2.5l3.5,2.5z" android:fillColor="#FFFFFF"/>
+    <path android:pathData="M57,51.5l3.5,2.5l-3.5,2.5z" android:fillColor="#FFFFFF"/>
+
+    <!-- Kepala Android Hijau-Teal di Sisi Kanan -->
+    <group
+        android:translateX="68"
+        android:translateY="26">
+        <!-- Antena -->
+        <path
+            android:pathData="M4.5,2.5 L2.5,0.5"
+            android:strokeWidth="1"
+            android:strokeColor="#3DDC84"
+            android:strokeLineCap="round"/>
+        <path
+            android:pathData="M11.5,2.5 L13.5,0.5"
+            android:strokeWidth="1"
+            android:strokeColor="#3DDC84"
+            android:strokeLineCap="round"/>
+        <!-- Kepala Robot -->
+        <path
+            android:pathData="M1,7.5 A7,7 0,0 1,15 7.5 Z"
+            android:fillColor="#3DDC84"/>
+        <!-- Mata -->
+        <path android:pathData="M4.5,5.5m-0.8,0a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" android:fillColor="#0A2924"/>
+        <path android:pathData="M11.5,5.5m-0.8,0a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" android:fillColor="#0A2924"/>
+    </group>
+</vector>

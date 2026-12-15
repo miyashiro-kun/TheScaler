@@ -51,31 +51,24 @@ private fun Modifier.drawWithClip(split: Float) = this.then(Modifier.drawWithCon
     clipRect(right = size.width * split) { this@drawWithContent.drawContent() }
 })
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Gallery(onBack: () -> Unit, onOpen: (Item) -> Unit) {
+fun rememberUpscaled(key: Any, limit: Int): List<Pair<Item, Bitmap?>> {
     val c = LocalContext.current.applicationContext
     var items by remember { mutableStateOf<List<Pair<Item, Bitmap?>>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(key) {
         items = withContext(Dispatchers.IO) {
-            listUpscaled(c).take(120).map { it to runCatching { c.contentResolver.loadThumbnail(it.uri, Size(300, 300), null) }.getOrNull() }
-        }
-        loaded = true
-    }
-    Scaffold(topBar = { TopAppBar(title = { Text("Gallery") }, navigationIcon = { TextButton(onBack) { Text("Back") } }) }) { pad ->
-        if (loaded && items.isEmpty()) Box(Modifier.padding(pad).fillMaxSize(), Alignment.Center) { Text("No upscaled images yet") }
-        LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.padding(pad).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(items.size) { i ->
-                val (item, thumb) = items[i]
-                Box(Modifier.aspectRatio(1f).clickable { onOpen(item) }) {
-                    thumb?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                }
-            }
+            listUpscaled(c).take(limit).map { it to runCatching { c.contentResolver.loadThumbnail(it.uri, Size(300, 300), null) }.getOrNull() }
         }
     }
+    return items
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Thumb(item: Item, thumb: Bitmap?, modifier: Modifier, onOpen: (Item) -> Unit) =
+    Card(onClick = { onOpen(item) }, modifier = modifier.aspectRatio(1f)) {
+        thumb?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
