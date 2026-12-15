@@ -77,7 +77,7 @@ fun upscale(c: Context, src: Bitmap, o: Opts): Bitmap {
     return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, w * o.outScale, h * o.outScale, true)
 }
 
-fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap) {
+fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap): Uri {
     val (ext, mime, fmt) = when (o.format) {
         "JPG" -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
         "WEBP" -> Triple("webp", "image/webp", if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP)
@@ -95,6 +95,7 @@ fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap) {
     File(c.filesDir, "originals").apply { mkdirs() }.let { d ->
         File(d, "$name.png").outputStream().use { original.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    return uri
 }
 
 fun originalFile(c: Context, name: String) = File(File(c.filesDir, "originals"), "$name.png")
