@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -418,7 +420,9 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
 @Composable
 fun EditorScreen(
     count: Int, before: Bitmap?, models: List<Model>, model: Model, onModel: (Model) -> Unit,
-    outScale: Int, onScale: (Int) -> Unit, busy: Boolean, message: String,
+    outScale: Int, onScale: (Int) -> Unit,
+    targetMode: Int, onTargetMode: (Int) -> Unit, targetPx: Int, onTargetPx: (Int) -> Unit,
+    busy: Boolean, message: String,
     upscaling: Boolean, onCancel: () -> Unit,
     onBack: () -> Unit, onReset: () -> Unit, onUpscale: () -> Unit,
 ) {
@@ -451,14 +455,41 @@ fun EditorScreen(
             }
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SmallLabel(t("Scale factor"))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 3, 4).forEach { FilterChip(outScale == it, { onScale(it) }, { Text(if (it == 4) t("4× (best)") else "$it×") }, enabled = !busy) }
+                    SmallLabel(t("Output size"))
+                    Segmented(listOf(t("Scale"), t("Width"), t("Longest side")), targetMode, { if (!busy) onTargetMode(it) })
+                    if (targetMode == T_SCALE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 2, 3, 4).forEach { FilterChip(outScale == it, { onScale(it) }, { Text(if (it == 4) t("4× (best)") else "$it×") }, enabled = !busy) }
+                        }
+                    } else {
+                        // Typed text is kept locally so the cursor does not jump; only valid numbers reach the settings.
+                        var text by remember { mutableStateOf(targetPx.toString()) }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1280, 1920, 2560, 3840).forEach {
+                                FilterChip(targetPx == it, { text = it.toString(); onTargetPx(it) }, { Text("$it px") }, enabled = !busy)
+                            }
+                        }
+                        OutlinedTextField(
+                            text, { v ->
+                                text = v.filter(Char::isDigit).take(5)
+                                text.toIntOrNull()?.takeIf { it >= 16 }?.let(onTargetPx)
+                            },
+                            Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                            label = { Text(t("Size in pixels")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
                     }
-                    if (before != null) Text(
-                        t("Result: %d × %d", before.width * outScale, before.height * outScale),
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                    )
+                    if (before != null) {
+                        val r = outputSize(before.width, before.height, targetMode, outScale, targetPx)
+                        Text(
+                            t("Result: %d × %d", r.w, r.h),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                        if (r.limited) Text(
+                            t("Limited to 4× the size of the image."),
+                            style = MaterialTheme.typography.bodySmall, color = cs.primary
+                        )
+                    }
                     SmallLabel(t("Model"))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         models.forEach { FilterChip(it.id == model.id, { onModel(it) }, { Text(it.label.removeSuffix(" (custom)")) }, enabled = !busy) }

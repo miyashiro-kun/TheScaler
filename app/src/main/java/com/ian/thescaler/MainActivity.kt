@@ -4,7 +4,9 @@ import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -34,7 +36,37 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         val prefs = Prefs(applicationContext)
-        setContent { ScalerTheme(prefs) { App(prefs) } }
+        // Only the first launch reads the intent; a recreated activity must not re-open an image the user already closed.
+        if (savedInstanceState == null) incoming = imagesFrom(intent)
+        setContent { ScalerTheme(prefs) { App(prefs, incoming) { incoming = emptyList() } } }
+    }
+
+    /** Images sent by another app (Share / Open with). Compose state, so App reacts as soon as it changes. */
+    private var incoming by mutableStateOf<List<Uri>>(emptyList())
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incoming = imagesFrom(intent)
+    }
+
+    private fun imagesFrom(i: Intent?): List<Uri> {
+        if (i == null) return emptyList()
+        val list: List<Uri> = when (i.action) {
+            Intent.ACTION_SEND -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            )
+            Intent.ACTION_SEND_MULTIPLE ->
+                (if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)).orEmpty()
+            Intent.ACTION_VIEW -> listOfNotNull(i.data)
+            else -> return emptyList()
+        }
+        // Some apps only attach the images as clip data.
+        val clip = i.clipData
+        val fromClip = if (list.isEmpty() && clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else emptyList()
+        return (list + fromClip).distinct().take(50)   // same limit as the photo picker
     }
 
     /** App went to the background: free the cached engine (waits for a running upscale to finish first). */
@@ -51,7 +83,7 @@ val DESC = mapOf("upscayl-standard-4x" to "General photos", "upscayl-lite-4x" to
 fun mimeOf(f: String) = when (f) { "JPG" -> "image/jpeg"; "WEBP" -> "image/webp"; else -> "image/png" }
 
 @Composable
-fun App(prefs: Prefs) {
+fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -> Unit = {}) {
     val ctx = LocalContext.current
     val c = ctx.applicationContext
     val scope = rememberCoroutineScope()
@@ -79,7 +111,7 @@ fun App(prefs: Prefs) {
     var model by remember { mutableStateOf((BUILTIN + customs).firstOrNull { it.id == prefs.modelId } ?: BUILTIN[0]) }
 
     fun selectModel(m: Model) { model = m; prefs.updateModelId(m.id) }
-    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt())
+    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt(), prefs.targetMode, prefs.targetPx)
 
     fun work(block: suspend () -> Unit) {
         busy = true
@@ -97,11 +129,13 @@ fun App(prefs: Prefs) {
         message = t("Model removed")
     }
 
+    /** Opens the editor for these images (from the photo picker or from another app's Share menu). */
+    fun startEditor(list: List<Uri>) {
+        stage = "editor"; uris = list; before = null; after = null; savedUri = null; message = ""
+        work { before = decode(c, list[0]) }
+    }
     val picker = rememberLauncherForActivityResult(PickMultipleVisualMedia(50)) { list ->
-        if (list.isNotEmpty()) {
-            stage = "editor"; uris = list; after = null; savedUri = null; message = ""
-            work { before = decode(c, list[0]) }
-        }
+        if (list.isNotEmpty()) startEditor(list)
     }
     val modelPicker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { list ->
         if (list.isNotEmpty()) work {
@@ -112,6 +146,14 @@ fun App(prefs: Prefs) {
     fun pick() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
     fun share(uri: Uri) = ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mimeOf(prefs.format))
         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    // Images shared from another app. A running upscale is never interrupted.
+    LaunchedEffect(incoming) {
+        if (incoming.isEmpty()) return@LaunchedEffect
+        if (busy) Toast.makeText(c, t("Finish the current job first"), Toast.LENGTH_SHORT).show()
+        else { open = null; tab = 0; startEditor(incoming) }
+        onIncomingHandled()
+    }
 
     BackHandler(tab != 0 && stage == "" && open == null) { tab = 0 }
     BackHandler(open != null || stage != "") {
@@ -141,7 +183,9 @@ fun App(prefs: Prefs) {
         if (stage == "editor") Overlay {
             EditorScreen(
                 count = uris.size, before = before, models = allModels, model = model, onModel = { selectModel(it) },
-                outScale = prefs.outScale, onScale = { prefs.updateOutScale(it) }, busy = busy, message = message,
+                outScale = prefs.outScale, onScale = { prefs.updateOutScale(it) },
+                targetMode = prefs.targetMode, onTargetMode = { prefs.updateTargetMode(it) },
+                targetPx = prefs.targetPx, onTargetPx = { prefs.updateTargetPx(it) }, busy = busy, message = message,
                 onBack = { stage = "" },
                 onReset = { stage = ""; uris = emptyList(); before = null },
                 upscaling = upscaling,

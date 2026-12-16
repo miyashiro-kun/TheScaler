@@ -73,7 +73,31 @@ class Model(val id: String, val label: String, val custom: Boolean) {
     val scale = Regex("""x(\d)|(\d)x""").find(id)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toInt() ?: 4
 }
 
-class Opts(val model: Model, val outScale: Int, val tile: Int, val tta: Boolean, val format: String, val quality: Int)
+/** How the output size is chosen: by scale factor, by exact width, or by the longest side. */
+const val T_SCALE = 0
+const val T_WIDTH = 1
+const val T_LONG = 2
+
+/** The result is never more than this many times larger than the (possibly shrunk) input. */
+const val MAX_FACTOR = 4
+
+class Opts(
+    val model: Model, val outScale: Int, val tile: Int, val tta: Boolean, val format: String, val quality: Int,
+    val targetMode: Int = T_SCALE, val targetPx: Int = 0,
+)
+
+class OutSize(val w: Int, val h: Int, /** true when the wanted size was above [MAX_FACTOR] and got capped */ val limited: Boolean)
+
+/** Final size for an input of [w] x [h]. [scale] is used in T_SCALE mode, [px] in the two target modes. Never smaller than the input. */
+fun outputSize(w: Int, h: Int, mode: Int, scale: Int, px: Int): OutSize {
+    val want = when (mode) {
+        T_WIDTH -> px.toDouble() / w
+        T_LONG -> px.toDouble() / maxOf(w, h)
+        else -> scale.toDouble()
+    }
+    val f = want.coerceIn(1.0, MAX_FACTOR.toDouble())
+    return OutSize(Math.round(w * f).toInt().coerceAtLeast(1), Math.round(h * f).toInt().coerceAtLeast(1), want > MAX_FACTOR)
+}
 
 val BUILTIN = listOf(
     Model("upscayl-standard-4x", "Upscayl Standard", false), Model("upscayl-lite-4x", "Upscayl Lite", false),
@@ -137,7 +161,11 @@ fun upscale(c: Context, src: Bitmap, o: Opts, onRetry: (tile: Int) -> Unit = {})
         tile = (tile / 2).coerceAtLeast(MIN_TILE)
         onRetry(tile)
     }
-    return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, src.width * o.outScale, src.height * o.outScale, true)
+    val r = outputSize(src.width, src.height, o.targetMode, o.outScale, o.targetPx)
+    if (r.w == big.width && r.h == big.height) return big
+    val scaled = Bitmap.createScaledBitmap(big, r.w, r.h, true)
+    if (scaled !== big) big.recycle()
+    return scaled
 }
 
 fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap): Uri {

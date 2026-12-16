@@ -93,6 +93,9 @@ private val ID = mapOf(
     "Ready to install" to "Siap dipasang",
     "You can close this window. Follow the download in Settings." to "Jendela ini boleh ditutup. Pantau unduhan di Pengaturan.",
     "Retrying with a smaller tile (%d)…" to "Mengulang dengan tile lebih kecil (%d)…",
+    "Output size" to "Ukuran hasil", "Scale" to "Skala", "Width" to "Lebar", "Longest side" to "Sisi terpanjang",
+    "Size in pixels" to "Ukuran dalam piksel", "Limited to 4× the size of the image." to "Dibatasi maksimal 4× ukuran gambar.",
+    "Finish the current job first" to "Selesaikan proses yang sedang berjalan dulu",
 )
 
 private val JV = mapOf(
@@ -164,6 +167,9 @@ private val JV = mapOf(
     "Ready to install" to "Siap dipasang",
     "You can close this window. Follow the download in Settings." to "Jendela iki oleh ditutup. Tulungi undhuhan ing Pengaturan.",
     "Retrying with a smaller tile (%d)…" to "Nyoba maneh nganggo tile sing luwih cilik (%d)…",
+    "Output size" to "Ukuran asil", "Scale" to "Skala", "Width" to "Jembar", "Longest side" to "Sisi paling dawa",
+    "Size in pixels" to "Ukuran ing piksel", "Limited to 4× the size of the image." to "Diwatesi paling akeh 4× ukuran gambar.",
+    "Finish the current job first" to "Rampungke proses sing lagi mlaku dhisik",
 )
 
 private val TR = mapOf("id" to ID, "jv" to JV)

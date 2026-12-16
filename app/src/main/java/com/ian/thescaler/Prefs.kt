@@ -45,6 +45,10 @@ class Prefs(c: Context) {
         private set
     var modelId by mutableStateOf(sp.getString("modelId", "") ?: "")
         private set
+    var targetMode by mutableIntStateOf(sp.getInt("targetMode", T_SCALE))   // 0 scale, 1 width, 2 longest side
+        private set
+    var targetPx by mutableIntStateOf(sp.getInt("targetPx", 1920))
+        private set
 
     // Profile (home header)
     var profileName by mutableStateOf(sp.getString("profileName", DEFAULT_PROFILE_NAME) ?: DEFAULT_PROFILE_NAME)
@@ -86,6 +90,8 @@ class Prefs(c: Context) {
     fun updateFormat(v: String) { format = v; sp.edit().putString("format", v).apply() }
     fun updateQuality(v: Float) { quality = v; sp.edit().putFloat("quality", v).apply() }
     fun updateModelId(v: String) { modelId = v; sp.edit().putString("modelId", v).apply() }
+    fun updateTargetMode(v: Int) { targetMode = v.coerceIn(T_SCALE, T_LONG); sp.edit().putInt("targetMode", targetMode).apply() }
+    fun updateTargetPx(v: Int) { targetPx = v.coerceIn(16, 16384); sp.edit().putInt("targetPx", targetPx).apply() }
 
     fun resetTheme() {
         updateMode(1); updateHue(247f); updateSat(0.58f); updateDynamic(false); updateGlass(0.5f); updateGradient(true)
