@@ -6,6 +6,10 @@
 
 // Defined in the (patched) engine; the tile loop stops when this is true.
 extern std::atomic<bool> g_scaler_cancel;
+extern std::atomic<int> g_scaler_gpu;     // percent of time the GPU may work
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ian_thescaler_Native_setGpuLimit(JNIEnv*, jobject, jint v) { g_scaler_gpu = v < 60 ? 60 : v > 100 ? 100 : v; }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ian_thescaler_Native_setCancel(JNIEnv*, jobject, jboolean v) { g_scaler_cancel = (v == JNI_TRUE); }

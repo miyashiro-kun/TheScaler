@@ -28,6 +28,7 @@ class Prefs(c: Context) {
     // Engine
     var tile by mutableFloatStateOf(sp.getFloat("tile", 100f))
         private set
+    var gpu by mutableFloatStateOf(sp.getFloat("gpu", 100f).coerceIn(60f, 100f))
     var tta by mutableStateOf(sp.getBoolean("tta", false))
         private set
 
@@ -75,6 +76,7 @@ class Prefs(c: Context) {
     fun updateGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
     fun updateGradient(v: Boolean) { gradient = v; sp.edit().putBoolean("gradient", v).apply() }
     fun updateTile(v: Float) { tile = v; sp.edit().putFloat("tile", v).apply() }
+    fun updateGpu(v: Float) { gpu = v; sp.edit().putFloat("gpu", v).apply() }
     fun updateTta(v: Boolean) { tta = v; sp.edit().putBoolean("tta", v).apply() }
     fun updateOutScale(v: Int) { outScale = v; sp.edit().putInt("outScale", v).apply() }
     fun updateFormat(v: String) { format = v; sp.edit().putString("format", v).apply() }

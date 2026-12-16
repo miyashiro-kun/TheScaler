@@ -14,6 +14,8 @@ object Native {
     init { System.loadLibrary("upscale") }
     /** true = ask the running upscale to stop at the next tile; false = clear the request. */
     external fun setCancel(v: Boolean)
+    /** 60..100: below 100 the engine pauses between tiles. */
+    external fun setGpuLimit(percent: Int)
     external fun upscale(param: String, bin: String, pixels: IntArray, w: Int, h: Int,
                          scale: Int, tile: Int, tta: Boolean): IntArray?
 }
@@ -25,7 +27,7 @@ class Model(val id: String, val label: String, val custom: Boolean) {
     val scale = Regex("""x(\d)|(\d)x""").find(id)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toInt() ?: 4
 }
 
-class Opts(val model: Model, val outScale: Int, val tile: Int, val tta: Boolean, val format: String, val quality: Int)
+class Opts(val model: Model, val outScale: Int, val tile: Int, val tta: Boolean, val format: String, val quality: Int, val gpu: Int)
 
 val BUILTIN = listOf(
     Model("upscayl-standard-4x", "Upscayl Standard", false), Model("upscayl-lite-4x", "Upscayl Lite", false),
@@ -73,6 +75,7 @@ fun upscale(c: Context, src: Bitmap, o: Opts): Bitmap {
     val px = IntArray(w * h)
     src.getPixels(px, 0, w, 0, 0, w, h)
     val s = o.model.scale
+    Native.setGpuLimit(o.gpu)
     val res = checkNotNull(Native.upscale(param, bin, px, w, h, s, o.tile, o.tta)) {
         t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.") }
     val big = Bitmap.createBitmap(res, w * s, h * s, Bitmap.Config.ARGB_8888)

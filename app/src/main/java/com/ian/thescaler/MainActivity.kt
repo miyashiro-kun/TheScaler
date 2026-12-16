@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,10 +62,7 @@ fun App(prefs: Prefs) {
     var after by remember { mutableStateOf<Bitmap?>(null) }
     var savedUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<UpdateInfo?>(null) }
-    LaunchedEffect(Unit) {
-        fetchLatest()?.let { if (it.build > installedBuild(c) && it.build != prefs.ignoredBuild) update = it }
-    }
+    LaunchedEffect(Unit) { Updates.check(c, prefs.ignoredBuild) }
     var upscaling by remember { mutableStateOf(false) }
     val runId = remember { intArrayOf(0) }                       // bumped on cancel; stale runs stop touching the UI
     var message by remember { mutableStateOf("") }
@@ -73,7 +71,7 @@ fun App(prefs: Prefs) {
     var model by remember { mutableStateOf((BUILTIN + customs).firstOrNull { it.id == prefs.modelId } ?: BUILTIN[0]) }
 
     fun selectModel(m: Model) { model = m; prefs.updateModelId(m.id) }
-    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt())
+    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt(), prefs.gpu.roundToInt())
 
     fun work(block: suspend () -> Unit) {
         busy = true
@@ -198,11 +196,9 @@ fun App(prefs: Prefs) {
         }
 
         // ---------- New build modal (home screen only) ----------
-        update?.let { u ->
-            if (tab == 0 && stage == "" && open == null) UpdateDialog(u, installedBuild(c)) { ignore ->
-                if (ignore) prefs.updateIgnoredBuild(u.build)
-                update = null
-            }
+        Updates.info?.let { u ->
+            if (Updates.showDialog && tab == 0 && stage == "" && open == null)
+                UpdateDialog(u, installedBuild(c)) { prefs.updateIgnoredBuild(u.build) }
         }
 
         // ---------- Viewer ----------

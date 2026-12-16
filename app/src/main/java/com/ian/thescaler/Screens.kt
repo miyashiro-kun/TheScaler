@@ -1,5 +1,6 @@
 package com.ian.thescaler
 
+import kotlin.math.roundToInt
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -299,6 +300,9 @@ fun SettingsScreen(
                 Text(t("Tile size: %d", prefs.tile.toInt()), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Text(t("Lower values use less memory but are slower."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 Slider(prefs.tile, { prefs.updateTile(it) }, valueRange = 50f..400f, steps = 6)
+                Text(t("GPU limit: %d%%", prefs.gpu.roundToInt()), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(t("Lower values add pauses between tiles, so upscaling takes longer."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Slider(prefs.gpu, { prefs.updateGpu(it) }, valueRange = 60f..100f, steps = 7)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t("TTA mode"), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
@@ -356,6 +360,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+        UpdateCard()
     }
 }
 
