@@ -356,6 +356,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+        UpdateCard()
     }
 }
 

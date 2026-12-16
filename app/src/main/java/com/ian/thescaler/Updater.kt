@@ -6,6 +6,12 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,7 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,13 +71,14 @@ suspend fun downloadApk(c: Context, info: UpdateInfo, onProgress: (Float) -> Uni
     runCatching {
         val dir = File(c.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "TheScaler-${info.build}.apk")
+        val part = File(dir, "${out.name}.part")     // only a complete, checked file gets the .apk name
         val conn = URL(info.url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000; conn.readTimeout = 30_000
         try {
             check(conn.responseCode == 200)
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.size
             conn.inputStream.use { i ->
-                out.outputStream().use { o ->
+                part.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024)
                     var done = 0L
                     while (true) {
@@ -82,8 +91,9 @@ suspend fun downloadApk(c: Context, info: UpdateInfo, onProgress: (Float) -> Uni
                     }
                 }
             }
-            if (total > 0) check(out.length() == total)
-            check(c.packageManager.getPackageArchiveInfo(out.path, 0) != null)   // not a broken / HTML file
+            if (total > 0) check(part.length() == total)
+            check(c.packageManager.getPackageArchiveInfo(part.path, 0) != null)   // not a broken / HTML file
+            check(part.renameTo(out))
             out
         } finally { conn.disconnect() }
     }.getOrNull()
@@ -105,20 +115,78 @@ fun installApk(ctx: Context, f: File): Boolean {
     return true
 }
 
-/** "New build available" modal. [onClose] gets true when the user chose Ignore (do not ask again for this build). */
-@Composable
-fun UpdateDialog(info: UpdateInfo, current: Int, onClose: (ignore: Boolean) -> Unit) {
-    val ctx = LocalContext.current
-    val c = ctx.applicationContext
-    val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
-    var progress by remember { mutableStateOf<Float?>(null) }       // null = not downloading
-    var error by remember { mutableStateOf<String?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var file by remember { mutableStateOf<File?>(null) }
+/** Update state lives outside the UI, so closing the modal or switching tabs never stops a download. */
+object Updates {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+    var info by mutableStateOf<UpdateInfo?>(null); private set
+    var file by mutableStateOf<File?>(null); private set
+    var downloading by mutableStateOf(false); private set
+    var progress by mutableFloatStateOf(0f); private set
+    var error by mutableStateOf<String?>(null); private set      // English key, translated when shown
+    var showDialog by mutableStateOf(false)
 
+    suspend fun check(c: Context, ignoredBuild: Int) {
+        if (downloading || !info?.url.isNullOrEmpty()) return
+        val current = installedBuild(c)
+        // Restore an APK downloaded earlier; delete leftovers that are already installed.
+        File(c.cacheDir, "updates").listFiles()?.forEach { f ->
+            val build = Regex("""TheScaler-(\d+)\.apk""").matchEntire(f.name)?.groupValues?.get(1)?.toIntOrNull()
+            if (build != null && build > current) { file = f; info = UpdateInfo(build, "", "", f.length()) }
+            else f.delete()
+        }
+        val latest = fetchLatest()?.takeIf { it.build > current } ?: return
+        if (downloading) return
+        if (latest.build != info?.build) file = null
+        info = latest
+        showDialog = latest.build != ignoredBuild
+    }
+
+    fun download(c: Context) {
+        val target = info ?: return
+        if (downloading) return
+        downloading = true; progress = 0f; error = null; file = null
+        val previous = job
+        job = scope.launch {
+            previous?.join()                 // let a cancelled download release its file first
+            val f = downloadApk(c, target) { progress = it }
+            downloading = false
+            file = f
+            if (f == null) error = "Download failed. Check your connection."
+            else if (showDialog) install(c)  // modal closed: wait for the user to tap Install
+        }
+    }
+
+    fun cancel() { job?.cancel(); downloading = false; error = null }
+
+    fun delete() {
+        file?.delete(); file = null; error = null
+        if (info?.url.isNullOrEmpty()) info = null    // restored while offline: nothing to re-download
+    }
+
+    fun install(c: Context) {
+        val f = file?.takeIf { it.exists() } ?: run { delete(); return }
+        error = null
+        if (installApk(c, f)) showDialog = false
+        else error = "Allow installs from this app, then tap Install again."
+    }
+}
+
+/** Progress text and bar, shared by the modal and the Settings card. */
+@Composable
+private fun DownloadProgress() {
+    Text(t("Downloading… %d%%", (Updates.progress * 100).toInt()), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LinearProgressIndicator(progress = { Updates.progress }, modifier = Modifier.fillMaxWidth())
+}
+
+/** "New build available" modal. Tapping outside only hides it; the download keeps running. */
+@Composable
+fun UpdateDialog(info: UpdateInfo, current: Int, onIgnore: () -> Unit) {
+    val c = LocalContext.current.applicationContext
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
-        onDismissRequest = { job?.cancel(); onClose(false) },
+        onDismissRequest = { Updates.showDialog = false },
         title = { Text(t("New build available")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -127,33 +195,42 @@ fun UpdateDialog(info: UpdateInfo, current: Int, onClose: (ignore: Boolean) -> U
                     "%.1f MB".format(java.util.Locale.ROOT, info.size / 1_048_576f),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                 )
-                progress?.let {
-                    Text(t("Downloading… %d%%", (it * 100).toInt()), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    WavyProgress()
-                }
-                error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
+                if (Updates.downloading) DownloadProgress()
+                Updates.error?.let { Text(t(it), color = cs.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
-            TextButton(enabled = progress == null, onClick = {
-                error = null
-                val ready = file
-                if (ready != null) {
-                    if (installApk(ctx, ready)) onClose(false) else error = t("Allow installs from this app, then tap Download and install again.")
-                } else {
-                    progress = 0f
-                    job = scope.launch {
-                        val f = downloadApk(c, info) { progress = it }
-                        progress = null
-                        if (f == null) error = t("Download failed. Check your connection.")
-                        else {
-                            file = f
-                            if (installApk(ctx, f)) onClose(false) else error = t("Allow installs from this app, then tap Download and install again.")
-                        }
-                    }
-                }
-            }) { Text(t("Download and install")) }
+            TextButton(enabled = !Updates.downloading, onClick = {
+                if (Updates.file != null) Updates.install(c) else Updates.download(c)
+            }) { Text(if (Updates.file != null) t("Install") else t("Download and install")) }
         },
-        dismissButton = { TextButton({ job?.cancel(); onClose(true) }) { Text(t("Ignore")) } }
+        dismissButton = { TextButton({ Updates.cancel(); Updates.showDialog = false; onIgnore() }) { Text(t("Ignore")) } }
     )
+}
+
+/** Settings card under About: shown whenever a newer build exists. */
+@Composable
+fun UpdateCard() {
+    val info = Updates.info ?: return
+    val c = LocalContext.current.applicationContext
+    val cs = MaterialTheme.colorScheme
+    SectionTitle(t("App update"))
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("Build %d is available. You have build %d.", info.build, installedBuild(c)),
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            Updates.error?.let { Text(t(it), color = cs.error, style = MaterialTheme.typography.bodySmall) }
+            when {
+                Updates.downloading -> {
+                    DownloadProgress()
+                    OutlinedButton({ Updates.cancel() }) { Text(t("Cancel download")) }
+                }
+                Updates.file != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ Updates.install(c) }) { Text(t("Install")) }
+                    OutlinedButton({ Updates.delete() }) { Text(t("Delete update file")) }
+                }
+                else -> Button({ Updates.download(c) }) { Text(t("Download")) }
+            }
+        }
+    }
 }

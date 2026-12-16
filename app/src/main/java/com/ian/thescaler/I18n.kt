@@ -25,6 +25,7 @@ fun t(key: String, vararg args: Any): String {
 
 // English -> translation. Missing key falls back to English.
 private val ID = mapOf(
+    "App update" to "Pembaruan aplikasi", "Download" to "Unduh", "Install" to "Pasang", "Cancel download" to "Batalkan unduhan", "Delete update file" to "Hapus file update",
     "Change photo" to "Ganti foto", "Change name" to "Ganti nama", "Reset profile" to "Reset profil",
     "Display name" to "Nama tampilan", "Leave empty to restore \"%s\"" to "Kosongkan untuk mengembalikan \"%s\"",
     "Save" to "Simpan", "Cancel" to "Batal", "Couldn't use that image" to "Gambar tidak bisa dipakai",
@@ -68,7 +69,7 @@ private val ID = mapOf(
     "New build available" to "Build baru tersedia", "Build %d is available. You have build %d." to "Build %d telah dirilis. Kamu memakai build %d.",
     "Downloading… %d%%" to "Mengunduh… %d%%", "Download and install" to "Unduh dan pasang", "Ignore" to "Abaikan",
     "Download failed. Check your connection." to "Unduhan gagal. Periksa koneksi internet.",
-    "Allow installs from this app, then tap Download and install again." to "Izinkan aplikasi ini memasang aplikasi, lalu ketuk Unduh dan pasang lagi.", "Something went wrong" to "Terjadi kesalahan", "Model removed" to "Model dihapus",
+    "Allow installs from this app, then tap Install again." to "Izinkan aplikasi ini memasang aplikasi, lalu ketuk Pasang lagi.", "Something went wrong" to "Terjadi kesalahan", "Model removed" to "Model dihapus",
     "Model imported" to "Model diimpor", "Pick both the .param and .bin files" to "Pilih file .param dan .bin sekaligus",
     "Upscaling %d of %d… keep the app open" to "Meng-upscale %d dari %d… biarkan aplikasi tetap terbuka",
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpan ke Pictures/TheScaler",
@@ -80,6 +81,7 @@ private val ID = mapOf(
 )
 
 private val JV = mapOf(
+    "App update" to "Nganyari aplikasi", "Download" to "Undhuh", "Install" to "Pasang", "Cancel download" to "Batalake undhuhan", "Delete update file" to "Busak file update",
     "Change photo" to "Ganti foto", "Change name" to "Ganti jeneng", "Reset profile" to "Reset profil",
     "Display name" to "Jeneng tampilan", "Leave empty to restore \"%s\"" to "Kosongna kanggo mbalekake \"%s\"",
     "Save" to "Simpen", "Cancel" to "Batal", "Couldn't use that image" to "Gambare ora bisa dienggo",
@@ -123,7 +125,7 @@ private val JV = mapOf(
     "New build available" to "Build anyar kasedhiya", "Build %d is available. You have build %d." to "Build %d wis dirilis. Sampeyan nganggo build %d.",
     "Downloading… %d%%" to "Lagi ngundhuh… %d%%", "Download and install" to "Undhuh lan pasang", "Ignore" to "Abaikan",
     "Download failed. Check your connection." to "Undhuhan gagal. Priksa sambungan internet.",
-    "Allow installs from this app, then tap Download and install again." to "Wenehi ijin aplikasi iki masang aplikasi, banjur pencet Undhuh lan pasang maneh.", "Something went wrong" to "Ana masalah", "Model removed" to "Model dibusak",
+    "Allow installs from this app, then tap Install again." to "Wenehi ijin aplikasi iki masang aplikasi, banjur pencet Pasang maneh.", "Something went wrong" to "Ana masalah", "Model removed" to "Model dibusak",
     "Model imported" to "Model wis diimpor", "Pick both the .param and .bin files" to "Pilih file .param lan .bin bebarengan",
     "Upscaling %d of %d… keep the app open" to "Lagi upscale %d saka %d… aplikasi aja ditutup",
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpen menyang Pictures/TheScaler",
