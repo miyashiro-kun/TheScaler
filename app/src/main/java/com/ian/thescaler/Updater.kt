@@ -26,6 +26,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -213,7 +214,7 @@ object UpdateManager {
                     FileOutputStream(part, append).use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
-                            ensureActive()
+                            currentCoroutineContext().ensureActive()
                             val n = inp.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -223,7 +224,7 @@ object UpdateManager {
                         }
                     }
                 }
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 if (all > 0 && part.length() != all) error("incomplete")
                 if (c.packageManager.getPackageArchiveInfo(part.path, 0) == null) {   // not a broken / HTML file
                     part.delete(); error("not an apk")
