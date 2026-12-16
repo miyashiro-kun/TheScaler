@@ -511,21 +511,21 @@ private fun AddButton(modifier: Modifier, enabled: Boolean, onClick: () -> Unit)
     }
 }
 
-/** Home, History, [ + ], Settings, Theme. */
+/** Home, History, [ + ], Settings, Theme. Full-width Material 3 bar, flush with the left, right and bottom edges. */
 @Composable
 fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, addEnabled: Boolean, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val labels = listOf(t("Home"), t("History"), t("Settings"), t("Theme"))
-    val bar = RoundedCornerShape(32.dp)
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(72.dp).shadow(6.dp, bar).clip(bar).background(cs.surfaceContainerHigh),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            for (i in 0..1) NavItem(i, tab == i, labels[i], Modifier.weight(1f)) { onTab(i) }
-            Spacer(Modifier.width(80.dp))
-            for (i in 2..3) NavItem(i, tab == i, labels[i], Modifier.weight(1f)) { onTab(i) }
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().shadow(8.dp).background(cs.surfaceContainer)) {
+            Row(Modifier.fillMaxWidth().height(80.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in 0..1) NavItem(i, tab == i, labels[i], Modifier.weight(1f)) { onTab(i) }
+                Spacer(Modifier.width(80.dp))
+                for (i in 2..3) NavItem(i, tab == i, labels[i], Modifier.weight(1f)) { onTab(i) }
+            }
+            // The bar runs under the system navigation bar instead of floating above it.
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
-        AddButton(Modifier.align(Alignment.TopCenter).offset(y = (-18).dp), addEnabled, onAdd)
+        AddButton(Modifier.align(Alignment.TopCenter).offset(y = (-24).dp), addEnabled, onAdd)
     }
 }
