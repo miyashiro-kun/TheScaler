@@ -361,6 +361,9 @@ fun SettingsScreen(
                 }
             }
         }
+
+        SectionTitle(t("Updates"))
+        UpdateCard()
     }
 }
 

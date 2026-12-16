@@ -1,5 +1,6 @@
 package com.ian.thescaler
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -35,10 +36,13 @@ class MainActivity : ComponentActivity() {
         val prefs = Prefs(applicationContext)
         setContent { ScalerTheme(prefs) { App(prefs) } }
     }
-}
 
-/** The GPU engine can only run one job; a cancelled job releases it within one tile. */
-private val nativeLock = Mutex()
+    /** App went to the background: free the cached engine (waits for a running upscale to finish first). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) appScope.launch { nativeLock.withLock { EngineCache.release() } }
+    }
+}
 
 val DESC = mapOf("upscayl-standard-4x" to "General photos", "upscayl-lite-4x" to "Fast and light",
     "digital-art-4x" to "Art and illustration", "high-fidelity-4x" to "Maximum detail",
@@ -61,9 +65,11 @@ fun App(prefs: Prefs) {
     var after by remember { mutableStateOf<Bitmap?>(null) }
     var savedUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<UpdateInfo?>(null) }
+    var showUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        fetchLatest()?.let { if (it.build > installedBuild(c) && it.build != prefs.ignoredBuild) update = it }
+        UpdateManager.checkForUpdate(c)
+        val i = UpdateManager.info
+        if (i != null && i.build != prefs.ignoredBuild && UpdateManager.stage != UpStage.UpToDate) showUpdate = true
     }
     var upscaling by remember { mutableStateOf(false) }
     val runId = remember { intArrayOf(0) }                       // bumped on cancel; stale runs stop touching the UI
@@ -150,23 +156,28 @@ fun App(prefs: Prefs) {
                         try {
                             withContext(Dispatchers.Default) {
                                 nativeLock.withLock {
-                                    Native.setCancel(false)          // clear a previous cancel, then re-check ours
-                                    if (runId[0] != run) return@withContext
-                                    val batch = list.size > 1
-                                    for ((i, u) in list.withIndex()) {
+                                    try {
+                                        Native.setCancel(false)          // clear a previous cancel, then re-check ours
                                         if (runId[0] != run) return@withContext
-                                        message = t("Upscaling %d of %d… keep the app open", i + 1, list.size)
-                                        val src = decode(c, u)
+                                        val batch = list.size > 1
+                                        for ((i, u) in list.withIndex()) {
+                                            if (runId[0] != run) return@withContext
+                                            message = t("Upscaling %d of %d… keep the app open", i + 1, list.size)
+                                            val src = decode(c, u)
+                                            if (runId[0] != run) return@withContext
+                                            // The engine stays loaded for the whole batch; on GPU memory errors the tile is halved and retried.
+                                            val out = upscale(c, src, o) { tile ->
+                                                message = t("Retrying with a smaller tile (%d)…", tile)
+                                            }
+                                            if (runId[0] != run) return@withContext
+                                            savedUri = if (batch) save(c, out, o, src) else null
+                                            before = src; after = out
+                                        }
                                         if (runId[0] != run) return@withContext
-                                        val out = upscale(c, src, o)
-                                        if (runId[0] != run) return@withContext
-                                        savedUri = if (batch) save(c, out, o, src) else null
-                                        before = src; after = out
-                                    }
-                                    if (runId[0] != run) return@withContext
-                                    message = if (batch) t("Saved %d images to Pictures/TheScaler", list.size) else ""
-                                    refresh++
-                                    stage = "result"
+                                        message = if (batch) t("Saved %d images to Pictures/TheScaler", list.size) else ""
+                                        refresh++
+                                        stage = "result"
+                                    } finally { EngineCache.scheduleIdleRelease() }
                                 }
                             }
                         } catch (e: Throwable) {
@@ -198,11 +209,10 @@ fun App(prefs: Prefs) {
         }
 
         // ---------- New build modal (home screen only) ----------
-        update?.let { u ->
-            if (tab == 0 && stage == "" && open == null) UpdateDialog(u, installedBuild(c)) { ignore ->
-                if (ignore) prefs.updateIgnoredBuild(u.build)
-                update = null
-            }
+        // Closing it never stops a download; follow it in Settings > Update.
+        if (showUpdate && tab == 0 && stage == "" && open == null) UpdateDialog(installedBuild(c)) { ignore ->
+            if (ignore) UpdateManager.info?.let { prefs.updateIgnoredBuild(it.build) }
+            showUpdate = false
         }
 
         // ---------- Viewer ----------

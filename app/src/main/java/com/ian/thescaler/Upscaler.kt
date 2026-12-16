@@ -9,13 +9,61 @@ import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object Native {
     init { System.loadLibrary("upscale") }
     /** true = ask the running upscale to stop at the next tile; false = clear the request. */
     external fun setCancel(v: Boolean)
-    external fun upscale(param: String, bin: String, pixels: IntArray, w: Int, h: Int,
-                         scale: Int, tile: Int, tta: Boolean): IntArray?
+    /** Loads a model once. Returns an engine handle, or 0 (no Vulkan GPU / model failed to load). */
+    external fun create(param: String, bin: String, scale: Int, tile: Int, tta: Boolean): Long
+    external fun destroy(handle: Long)
+    /** Upscales [input] into [output] (both ARGB_8888, output is scale times larger). 0 = ok, -2 = cancelled, else failure. */
+    external fun run(handle: Long, input: Bitmap, output: Bitmap): Int
+}
+
+/** App-lifetime scope for work that must outlive any screen (engine clean-up, update download). */
+val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+/** The GPU engine can only run one job; a cancelled job releases it within one tile. */
+val nativeLock = Mutex()
+
+/**
+ * Keeps the loaded engine alive between images (and between runs for a short while), so the model is read and
+ * the GPU pipelines are built once instead of once per image. Every call must happen while holding [nativeLock].
+ */
+object EngineCache {
+    private var key = ""
+    private var handle = 0L
+    private var idle: Job? = null
+
+    fun acquire(param: String, bin: String, id: String, scale: Int, tile: Int, tta: Boolean): Long {
+        idle?.cancel()
+        val k = "$id|$scale|$tile|$tta"
+        if (handle != 0L && k == key) return handle
+        release()
+        handle = Native.create(param, bin, scale, tile, tta)
+        key = if (handle != 0L) k else ""
+        return handle
+    }
+
+    fun release() {
+        if (handle != 0L) Native.destroy(handle)
+        handle = 0L; key = ""
+    }
+
+    /** Frees the engine (GPU + RAM) after a minute without use. */
+    fun scheduleIdleRelease() {
+        idle?.cancel()
+        idle = appScope.launch { delay(60_000); nativeLock.withLock { release() } }
+    }
 }
 
 const val MAX_PIXELS = 1_000_000
@@ -66,17 +114,30 @@ fun decode(c: Context, uri: Uri): Bitmap =
         }
     }.copy(Bitmap.Config.ARGB_8888, false)
 
-fun upscale(c: Context, src: Bitmap, o: Opts): Bitmap {
+private const val MIN_TILE = 32
+
+/**
+ * Must be called while holding [nativeLock]. Writes the result straight into the output bitmap (no int-array copies).
+ * If the GPU runs out of memory the tile size is halved and the image is retried, down to [MIN_TILE].
+ */
+fun upscale(c: Context, src: Bitmap, o: Opts, onRetry: (tile: Int) -> Unit = {}): Bitmap {
     val (param, bin) = files(c, o.model)
-    val w = src.width
-    val h = src.height
-    val px = IntArray(w * h)
-    src.getPixels(px, 0, w, 0, 0, w, h)
     val s = o.model.scale
-    val res = checkNotNull(Native.upscale(param, bin, px, w, h, s, o.tile, o.tta)) {
-        t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.") }
-    val big = Bitmap.createBitmap(res, w * s, h * s, Bitmap.Config.ARGB_8888)
-    return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, w * o.outScale, h * o.outScale, true)
+    val failed = t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.")
+    val big = Bitmap.createBitmap(src.width * s, src.height * s, Bitmap.Config.ARGB_8888)
+    var tile = o.tile.coerceAtLeast(MIN_TILE)
+    while (true) {
+        val h = EngineCache.acquire(param, bin, o.model.id, s, tile, o.tta)
+        check(h != 0L) { failed }
+        val code = Native.run(h, src, big)
+        if (code == 0) break
+        EngineCache.release()                       // a failed or cancelled engine is not reused
+        check(code != -2) { "cancelled" }
+        check(tile > MIN_TILE) { failed }
+        tile = (tile / 2).coerceAtLeast(MIN_TILE)
+        onRetry(tile)
+    }
+    return if (o.outScale == s) big else Bitmap.createScaledBitmap(big, src.width * o.outScale, src.height * o.outScale, true)
 }
 
 fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap): Uri {
