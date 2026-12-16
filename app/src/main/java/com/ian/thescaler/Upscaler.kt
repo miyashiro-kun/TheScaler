@@ -105,16 +105,16 @@ fun originalFile(c: Context, name: String) = File(File(c.filesDir, "originals"),
 fun listUpscaled(c: Context): List<Item> {
     val out = mutableListOf<Item>()
     c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-        arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
+        arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT),
         "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/TheScaler%"),
         "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use {
         while (it.moveToNext())
-            out += Item(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(0)), it.getString(1))
+            out += Item(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(0)), it.getString(1), it.getInt(2), it.getInt(3))
     }
     return out
 }
 
-class Item(val uri: Uri, val name: String)
+class Item(val uri: Uri, val name: String, val width: Int = 0, val height: Int = 0)
 
 fun decodeFull(c: Context, uri: Uri): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->

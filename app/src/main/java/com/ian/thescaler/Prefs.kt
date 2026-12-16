@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 
 const val DEFAULT_PROFILE_NAME = "The Scaler"
 
+/** Hues of the old preset accents, so an existing choice carries over to the slider. */
+private val LEGACY_HUES = floatArrayOf(247f, 217f, 331f, 171f, 17f, 215f)
+
 /** Persistent settings. Every value is Compose state, so the UI updates instantly. */
 class Prefs(c: Context) {
     private val sp = c.getSharedPreferences("thescaler_prefs", Context.MODE_PRIVATE)
@@ -16,7 +19,9 @@ class Prefs(c: Context) {
     // Theme
     var mode by mutableIntStateOf(sp.getInt("mode", 1))            // 0 system, 1 light, 2 dark
         private set
-    var accent by mutableIntStateOf(sp.getInt("accent", 0))        // index in Accents
+    var hue by mutableFloatStateOf(sp.getFloat("hue", LEGACY_HUES[sp.getInt("accent", 0).coerceIn(0, LEGACY_HUES.lastIndex)]))
+        private set                                                // accent hue 0..360
+    var sat by mutableFloatStateOf(sp.getFloat("sat", 0.58f))      // accent intensity 0.2..1
         private set
     var dynamic by mutableStateOf(sp.getBoolean("dynamic", false)) // Material You (Android 12+)
         private set
@@ -70,7 +75,8 @@ class Prefs(c: Context) {
     }
 
     fun updateMode(v: Int) { mode = v; sp.edit().putInt("mode", v).apply() }
-    fun updateAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
+    fun updateHue(v: Float) { hue = v; sp.edit().putFloat("hue", v).apply() }
+    fun updateSat(v: Float) { sat = v; sp.edit().putFloat("sat", v).apply() }
     fun updateDynamic(v: Boolean) { dynamic = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun updateGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
     fun updateGradient(v: Boolean) { gradient = v; sp.edit().putBoolean("gradient", v).apply() }
@@ -82,6 +88,6 @@ class Prefs(c: Context) {
     fun updateModelId(v: String) { modelId = v; sp.edit().putString("modelId", v).apply() }
 
     fun resetTheme() {
-        updateMode(1); updateAccent(0); updateDynamic(false); updateGlass(0.5f); updateGradient(true)
+        updateMode(1); updateHue(247f); updateSat(0.58f); updateDynamic(false); updateGlass(0.5f); updateGradient(true)
     }
 }

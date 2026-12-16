@@ -48,7 +48,7 @@ private val ID = mapOf(
     "Unofficial port based on Upscayl (AGPL-3.0). Engine: upscayl-ncnn, Real-ESRGAN and ncnn." to
         "Port tidak resmi berbasis Upscayl (AGPL-3.0). Mesin: upscayl-ncnn, Real-ESRGAN dan ncnn.",
     "Source code" to "Kode sumber", "Theme" to "Tema", "Make it yours" to "Sesuaikan sesukamu", "Mode" to "Mode",
-    "System" to "Sistem", "Light" to "Terang", "Dark" to "Gelap", "Accent color" to "Warna aksen",
+    "System" to "Sistem", "Light" to "Terang", "Dark" to "Gelap", "Accent color" to "Warna aksen", "Hue" to "Rona", "Intensity" to "Intensitas",
     "Material You colors" to "Warna Material You", "Use your wallpaper colors (Android 12+)" to "Pakai warna wallpaper (Android 12+)",
     "Look" to "Tampilan", "Card transparency" to "Transparansi kartu", "Gradient background" to "Latar gradien",
     "Turn off for a plain background" to "Matikan untuk latar polos", "Reset theme" to "Reset tema",
@@ -103,7 +103,7 @@ private val JV = mapOf(
     "Unofficial port based on Upscayl (AGPL-3.0). Engine: upscayl-ncnn, Real-ESRGAN and ncnn." to
         "Port ora resmi adhedhasar Upscayl (AGPL-3.0). Mesin: upscayl-ncnn, Real-ESRGAN lan ncnn.",
     "Source code" to "Kode sumber", "Theme" to "Tema", "Make it yours" to "Sesuaikan karepmu", "Mode" to "Mode",
-    "System" to "Sistem", "Light" to "Padhang", "Dark" to "Peteng", "Accent color" to "Warna aksen",
+    "System" to "Sistem", "Light" to "Padhang", "Dark" to "Peteng", "Accent color" to "Warna aksen", "Hue" to "Rona", "Intensity" to "Intensitas",
     "Material You colors" to "Warna Material You", "Use your wallpaper colors (Android 12+)" to "Nganggo warna wallpaper (Android 12+)",
     "Look" to "Tampilan", "Card transparency" to "Transparansi kertu", "Gradient background" to "Latar gradien",
     "Turn off for a plain background" to "Pateni kanggo latar polos", "Reset theme" to "Reset tema",

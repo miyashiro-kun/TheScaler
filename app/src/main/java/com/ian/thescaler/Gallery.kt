@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -92,16 +93,28 @@ fun rememberUpscaled(key: Any, limit: Int): List<Item> {
 }
 
 @Composable
-fun Thumb(item: Item, modifier: Modifier, onOpen: (Item) -> Unit) {
+fun Thumb(item: Item, modifier: Modifier, onOpen: (Item) -> Unit, ratio: Float = 1f, corner: androidx.compose.ui.unit.Dp = 20.dp) {
     val c = LocalContext.current.applicationContext
+    val cs = MaterialTheme.colorScheme
     val thumb by produceState<Bitmap?>(null, item.uri) {
         value = withContext(Dispatchers.IO) {
-            runCatching { c.contentResolver.loadThumbnail(item.uri, Size(300, 300), null) }.getOrNull()
+            runCatching { c.contentResolver.loadThumbnail(item.uri, Size(512, 512), null) }.getOrNull()
         }
     }
-    Box(modifier.aspectRatio(1f).glass(RoundedCornerShape(20.dp)).clickable { onOpen(item) }) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (thumb != null) 1f else 0f, androidx.compose.animation.core.spring(0.8f, 300f), label = "thumbIn"
+    )
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        modifier.aspectRatio(ratio).pressScale(src, 0.96f).glass(RoundedCornerShape(corner), tint = cs.surfaceVariant, alphaOverride = 0.5f)
+            .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current) { onOpen(item) }
+    ) {
         thumb?.let { bmp ->
-            Image(remember(bmp) { bmp.asImageBitmap() }, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(
+                remember(bmp) { bmp.asImageBitmap() }, item.name,
+                Modifier.fillMaxSize().graphicsLayer { alpha = shown; scaleX = 0.92f + 0.08f * shown; scaleY = 0.92f + 0.08f * shown },
+                contentScale = ContentScale.Crop
+            )
         }
     }
 }

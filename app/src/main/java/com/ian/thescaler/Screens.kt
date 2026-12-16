@@ -16,8 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -189,10 +189,10 @@ fun HomeScreen(
     ) {
         ProfileHeader(prefs)
         Text(
-            t("Make your photos\nsharper"), Modifier.padding(horizontal = 20.dp), color = cs.onBackground,
+            t("Make your photos\nsharper"), Modifier.padding(horizontal = 20.dp).enterAnim(0), color = cs.onBackground,
             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold)
         )
-        GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), RoundedCornerShape(28.dp), onClick = onPick) {
+        GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth().enterAnim(90), RoundedCornerShape(32.dp), onClick = onPick) {
             Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(t("Choose photos"), color = cs.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
@@ -204,7 +204,7 @@ fun HomeScreen(
         }
         SectionTitle(t("Models"), Modifier.padding(horizontal = 20.dp))
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            Modifier.enterAnim(180).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             models.forEachIndexed { i, m -> ModelCard(m, i, m.id == selected.id) { onSelect(m) } }
@@ -244,12 +244,17 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp) {
                 Text(t("No upscaled images yet. Tap + to choose photos."), Modifier.padding(20.dp), color = cs.onSurfaceVariant)
             }
         } else {
-            LazyVerticalGrid(
-                GridCells.Adaptive(110.dp), Modifier.fillMaxWidth().weight(1f),
+            // Masonry: columns of different-height tiles, each following its image's aspect ratio.
+            LazyVerticalStaggeredGrid(
+                StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp
             ) {
-                items(list.size) { i -> Thumb(list[i], Modifier.fillMaxWidth(), onOpen) }
+                items(list.size, key = { list[it].uri.toString() }) { i ->
+                    val it = list[i]
+                    val ratio = if (it.width > 0 && it.height > 0) (it.width.toFloat() / it.height).coerceIn(0.6f, 1.7f) else 1f
+                    Thumb(it, Modifier.fillMaxWidth(), onOpen, ratio, 24.dp)
+                }
             }
         }
     }
@@ -377,27 +382,13 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
 
         SectionTitle(t("Accent color"))
         GlassCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth().alpha(if (dyn) 0.4f else 1f), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Accents.forEachIndexed { i, (name, col) ->
-                        val sel = i == prefs.accent
-                        Box(
-                            Modifier.size(46.dp).clip(CircleShape)
-                                .border(2.dp, if (sel) col else Color.Transparent, CircleShape)
-                                .clickable(enabled = !dyn) { prefs.updateAccent(i) }
-                                .padding(5.dp).clip(CircleShape).background(col)
-                                .semantics { contentDescription = name },
-                            Alignment.Center
-                        ) { if (sel) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                    }
+            AccentPicker(prefs.hue, prefs.sat, { prefs.updateHue(it) }, { prefs.updateSat(it) }, enabled = !dyn)
+            if (canDynamic) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t("Material You colors"), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(t("Use your wallpaper colors (Android 12+)"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                if (canDynamic) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t("Material You colors"), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                        Text(t("Use your wallpaper colors (Android 12+)"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                    Switch(prefs.dynamic, { prefs.updateDynamic(it) })
-                }
+                Switch(prefs.dynamic, { prefs.updateDynamic(it) })
             }
         }
 
