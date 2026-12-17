@@ -325,7 +325,7 @@ fun DetailsCard(info: ImageInfo) {
 }
 
 @Composable
-fun Viewer(item: Item, onClose: () -> Unit) {
+fun Viewer(item: Item, ui: UiState, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val c = ctx.applicationContext
     val cs = MaterialTheme.colorScheme
@@ -335,9 +335,6 @@ fun Viewer(item: Item, onClose: () -> Unit) {
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var wallpaper by remember { mutableStateOf(false) }
-    var wpPhase by remember { mutableStateOf<FeedbackPhase?>(null) }     // spinner, then success or failure, in the middle of the screen
-    var wpWhere by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(item) {
         withContext(Dispatchers.IO) {
             info = runCatching { imageInfo(c, item) }.getOrNull()
@@ -375,10 +372,10 @@ fun Viewer(item: Item, onClose: () -> Unit) {
         }
     }
 
-    wpPhase?.let { ph ->
+    ui.wallpaperPhase?.let { ph ->
         StatusToast(
             phase = ph, loadingText = t("Setting wallpaper…"), successText = t("Wallpaper set"),
-            failureText = t("Couldn't set the wallpaper"), detail = wpWhere, onDismiss = { wpPhase = null }
+            failureText = t("Couldn't set the wallpaper"), detail = ui.wallpaperWhere, onDismiss = { ui.wallpaperPhase = null }
         )
     }
 
@@ -395,15 +392,7 @@ fun Viewer(item: Item, onClose: () -> Unit) {
                 ).forEach { (label, flag) ->
                     FilledTonalButton({
                         wallpaper = false
-                        wpWhere = label
-                        wpPhase = FeedbackPhase.Loading
-                        scope.launch {
-                            val t0 = System.currentTimeMillis()
-                            val ok = withContext(Dispatchers.IO) { setWallpaper(c, item.uri, flag) }
-                            val rest = 800 - (System.currentTimeMillis() - t0)      // never let the spinner flash by
-                            if (rest > 0) delay(rest)
-                            wpPhase = if (ok) FeedbackPhase.Success else FeedbackPhase.Failure
-                        }
+                        ui.applyWallpaper(c, item.uri, flag, label)
                     }, Modifier.fillMaxWidth()) { Text(label) }
                 }
             }

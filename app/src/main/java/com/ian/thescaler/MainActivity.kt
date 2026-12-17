@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,8 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private val ui: UiState by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Transparent bars: the app background (gradient) shows through the status bar.
@@ -37,7 +40,7 @@ class MainActivity : ComponentActivity() {
         val prefs = Prefs(applicationContext)
         // Only the first launch reads the intent; a recreated activity must not re-open an image the user already closed.
         if (savedInstanceState == null) incoming = imagesFrom(intent)
-        setContent { ScalerTheme(prefs) { App(prefs, incoming) { incoming = emptyList() } } }
+        setContent { ScalerTheme(prefs) { App(prefs, ui, incoming) { incoming = emptyList() } } }
     }
 
     /** Images sent by another app (Share / Open with). Compose state, so App reacts as soon as it changes. */
@@ -82,15 +85,15 @@ val DESC = mapOf("upscayl-standard-4x" to "General photos", "upscayl-lite-4x" to
 fun mimeOf(f: String) = when (f) { "JPG" -> "image/jpeg"; "WEBP" -> "image/webp"; else -> "image/png" }
 
 @Composable
-fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -> Unit = {}) {
+fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncomingHandled: () -> Unit = {}) {
     val ctx = LocalContext.current
     val c = ctx.applicationContext
     val scope = rememberCoroutineScope()
     SystemBarsEffect(LocalDark.current)
 
-    var tab by remember { mutableIntStateOf(0) }                 // 0 Home, 1 History, 2 Settings, 3 Theme
+    var tab by ui::tab                                           // 0 Home, 1 History, 2 Settings, 3 Theme
     var stage by remember { mutableStateOf("") }                 // "", "editor", "result"
-    var open by remember { mutableStateOf<Item?>(null) }
+    var open by ui::open
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var before by remember { mutableStateOf<Bitmap?>(null) }
     var after by remember { mutableStateOf<Bitmap?>(null) }                 // reduced copies, for the screen
@@ -102,6 +105,8 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
     var busy by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        if (ui.updateChecked) return@LaunchedEffect
+        ui.updateChecked = true
         UpdateManager.checkForUpdate(c)
         val i = UpdateManager.info
         if (i != null && i.build != prefs.ignoredBuild && UpdateManager.stage != UpStage.UpToDate) showUpdate = true
@@ -292,6 +297,6 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
         }
 
         // ---------- Viewer ----------
-        open?.let { item -> Overlay { Viewer(item) { open = null; refresh++ } } }
+        open?.let { item -> Overlay { Viewer(item, ui) { open = null; refresh++ } } }
     }
 }

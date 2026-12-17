@@ -342,7 +342,7 @@ fun setWallpaper(c: Context, uri: Uri, which: Int): Boolean = runCatching {
     val wm = WallpaperManager.getInstance(c)
     if (!wm.isWallpaperSupported || !wm.isSetWallpaperAllowed) return false
     val bmp = decodeFull(c, uri)
-    wm.setBitmap(bmp, null, true, which)
+    val id = wm.setBitmap(bmp, null, true, which)      // 0 means the system refused it
     bmp.recycle()
-    true
+    id != 0
 }.getOrDefault(false)
