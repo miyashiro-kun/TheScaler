@@ -164,8 +164,6 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
         onIncomingHandled()
     }
 
-    LaunchedEffect(tab) { if (tab <= 1) refresh++ }
-
     BackHandler(tab != 0 && stage == "" && open == null) { tab = 0 }
     BackHandler(open != null || stage != "") {
         if (open != null) { open = null; refresh++ } else if (!busy) stage = ""

@@ -9,14 +9,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -42,47 +42,53 @@ enum class PageFx(val label: String, val ms: Int) {
 /** Horizontal centre of each bottom bar item, as a fraction of the width. */
 private val TabX = floatArrayOf(0.1f, 0.3f, 0.7f, 0.9f)
 
-/** False for a page that is kept in memory but is not the current tab. */
-val LocalPageActive = compositionLocalOf { true }
-
-private class Pages(var cur: Int, var prev: Int = -1) {
-    val visited = sortedSetOf(cur)
-}
 
 /**
- * Visited pages stay composed, so each keeps its scroll position and does not replay its entrance animation.
- * Only the current page (plus the leaving one, while animating) is placed, i.e. drawn and touchable.
+ * Before switching, the page on screen is captured into a bitmap, exactly as it looks (scrolled or not).
+ * That still picture is what animates out, so the leaving page can never jump or reload mid-transition.
  */
 @Composable
 fun TabTransition(tab: Int, fx: PageFx, content: @Composable (Int) -> Unit) {
-    val pages = remember { Pages(tab) }
-    if (pages.cur != tab) { pages.prev = pages.cur; pages.cur = tab; pages.visited.add(tab) }
-    val anim = remember(tab) { Animatable(if (pages.prev < 0) 1f else 0f) }
-    val style = remember(tab) { if (fx == PageFx.RANDOM) PageFx.entries.dropLast(2).random() else fx }
-    val running by remember(anim) { derivedStateOf { anim.value < 1f } }
-    LaunchedEffect(anim) { anim.animateTo(1f, tween(style.ms, easing = LinearEasing)) }
+    val layer = rememberGraphicsLayer()
+    var shownTab by remember { mutableIntStateOf(tab) }
+    var fromTab by remember { mutableIntStateOf(tab) }
+    var snapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var style by remember { mutableStateOf(fx) }
+    val anim = remember { Animatable(1f) }
+    val progress = remember { { anim.value } }
+    val running by remember { derivedStateOf { anim.value < 1f } }
+
+    LaunchedEffect(tab) {
+        if (tab != shownTab) {
+            style = if (fx == PageFx.RANDOM) PageFx.entries.dropLast(2).random() else fx
+            // The old page stays on screen until its picture is ready.
+            snapshot = runCatching { layer.toImageBitmap() }.getOrNull()
+            anim.snapTo(0f)
+            fromTab = shownTab
+            shownTab = tab
+            anim.animateTo(1f, tween(style.ms, easing = LinearEasing))
+        } else anim.snapTo(1f)
+        snapshot = null
+    }
 
     val accent = MaterialTheme.colorScheme.primary
     val glow = MaterialTheme.colorScheme.tertiary
+    val dir = if (shownTab > fromTab) 1f else -1f
+    fun effect(incoming: Boolean): Modifier =
+        if (running) Modifier.pageFx(style, incoming, dir, TabX[shownTab], accent, glow, progress) else Modifier
+
     Box(Modifier.fillMaxSize()) {
-        for (page in pages.visited) {
-            key(page) {
-                val active = page == pages.cur
-                val visible = active || (running && page == pages.prev)
-                val m = if (!running || !visible) Modifier else Modifier.pageFx(
-                    style, active, if (pages.cur > pages.prev) 1f else -1f, TabX[pages.cur], accent, glow
-                ) { anim.value }
-                Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f).placedIf(visible).then(m)) {
-                    CompositionLocalProvider(LocalPageActive provides active) { content(page) }
+        val old = snapshot
+        if (running && old != null) Box(Modifier.fillMaxSize().then(effect(false)).drawBehind { drawImage(old) })
+        key(shownTab) {
+            Box(
+                Modifier.fillMaxSize().then(effect(true)).drawWithContent {
+                    layer.record { this@drawWithContent.drawContent() }
+                    drawLayer(layer)
                 }
-            }
+            ) { content(shownTab) }
         }
     }
-}
-
-private fun Modifier.placedIf(visible: Boolean) = layout { measurable, constraints ->
-    val p = measurable.measure(constraints)
-    layout(p.width, p.height) { if (visible) p.place(0, 0) }
 }
 
 /** Incoming page is drawn inside [shape], outgoing page outside it, so see-through pages never overlap. */
