@@ -200,11 +200,15 @@ fun Modifier.pressScale(src: MutableInteractionSource, to: Float = 0.97f): Modif
     return this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
-/** Fade + slide-up on first composition. */
+private val entered = mutableSetOf<Int>()
+
+/** Fade + slide-up, once per app run. */
 @Composable
 fun Modifier.enterAnim(delayMs: Int = 0): Modifier {
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(delayMs.toLong()); p.animateTo(1f, spring(0.8f, 220f)) }
+    val p = remember { Animatable(if (delayMs in entered) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (delayMs !in entered) { delay(delayMs.toLong()); p.animateTo(1f, spring(0.8f, 220f)); entered.add(delayMs) }
+    }
     return this.graphicsLayer { alpha = p.value.coerceIn(0f, 1f); translationY = (1f - p.value) * 36.dp.toPx() }
 }
 

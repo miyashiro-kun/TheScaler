@@ -178,7 +178,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
     AppBackground {
         // ---------- Main tabs ----------
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
-            TabTransition(tab, prefs.pageFx) { page ->
+            CompositionLocalProvider(LocalUiState provides ui) { TabTransition(tab, prefs.pageFx) { page ->
                 when (page) {
                     0 -> HomeScreen(prefs, allModels, model, { selectModel(it) }, { pick() }, { open = it }, { tab = 1 }, refresh, bottomSpace)
                     1 -> HistoryScreen({ open = it }, refresh, bottomSpace) { refresh++ }
@@ -186,7 +186,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
                         { deleteModel(it) }, message, busy, bottomSpace)
                     else -> ThemeScreen(prefs, bottomSpace)
                 }
-            }
+            } }
         }
         BottomBar(tab, { tab = it }, { pick() }, !busy, Modifier.align(Alignment.BottomCenter))
 

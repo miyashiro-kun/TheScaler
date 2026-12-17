@@ -176,12 +176,22 @@ private fun Modifier.drawWithClip(split: Float) = this.then(Modifier.drawWithCon
     clipRect(right = size.width * split) { this@drawWithContent.drawContent() }
 })
 
+private var lastUpscaled: List<Item> = emptyList()
+
+private val thumbCache = object : android.util.LruCache<android.net.Uri, Bitmap>(32 * 1024 * 1024) {
+    override fun sizeOf(key: android.net.Uri, value: Bitmap) = value.byteCount
+}
+
 /** Only the newest [limit] results. Thumbnails are loaded lazily by [Thumb], not here. */
 @Composable
 fun rememberUpscaled(key: Any, limit: Int): List<Item> {
     val c = LocalContext.current.applicationContext
-    var list by remember { mutableStateOf<List<Item>>(emptyList()) }
-    LaunchedEffect(key) { list = withContext(Dispatchers.IO) { listUpscaled(c).take(limit) } }
+    var list by remember { mutableStateOf(lastUpscaled.take(limit)) }
+    LaunchedEffect(key) {
+        val all = withContext(Dispatchers.IO) { listUpscaled(c) }
+        lastUpscaled = all
+        list = all.take(limit)
+    }
     return list
 }
 
@@ -193,10 +203,10 @@ fun Thumb(
 ) {
     val c = LocalContext.current.applicationContext
     val cs = MaterialTheme.colorScheme
-    val thumb by produceState<Bitmap?>(null, item.uri) {
-        value = withContext(Dispatchers.IO) {
+    val thumb by produceState<Bitmap?>(thumbCache.get(item.uri), item.uri) {
+        if (value == null) value = withContext(Dispatchers.IO) {
             runCatching { c.contentResolver.loadThumbnail(item.uri, Size(512, 512), null) }.getOrNull()
-        }
+        }?.also { thumbCache.put(item.uri, it) }
     }
     val shown by androidx.compose.animation.core.animateFloatAsState(
         if (thumb != null) 1f else 0f, androidx.compose.animation.core.spring(0.8f, 300f), label = "thumbIn"

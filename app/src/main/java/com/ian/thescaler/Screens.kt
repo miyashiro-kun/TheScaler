@@ -187,7 +187,7 @@ fun HomeScreen(
     val cs = MaterialTheme.colorScheme
     val recent = rememberUpscaled(refresh, 10)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = bottomSpace),
+        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.homeScroll).padding(top = 12.dp, bottom = bottomSpace),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         ProfileHeader(prefs)
@@ -207,7 +207,7 @@ fun HomeScreen(
         }
         SectionTitle(t("Models"), Modifier.padding(horizontal = 20.dp))
         Row(
-            Modifier.enterAnim(180).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            Modifier.enterAnim(180).horizontalScroll(LocalUiState.current.modelScroll).padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             models.forEachIndexed { i, m -> ModelCard(m, i, m.id == selected.id) { onSelect(m) } }
@@ -268,7 +268,7 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
         } else {
             // Masonry: columns of different-height tiles, each following its image's aspect ratio.
             LazyVerticalStaggeredGrid(
-                StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxWidth().weight(1f),
+                StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxWidth().weight(1f), state = LocalUiState.current.historyGrid,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp
             ) {
@@ -310,7 +310,7 @@ fun SettingsScreen(
     val cs = MaterialTheme.colorScheme
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.settingsScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenTitle(t("Settings"), t("Models and performance"))
@@ -434,7 +434,7 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
     val canDynamic = Build.VERSION.SDK_INT >= 31
     val dyn = prefs.dynamic && canDynamic
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.themeScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenTitle(t("Theme"), t("Make it yours"))
