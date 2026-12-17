@@ -119,6 +119,7 @@ private val ID = mapOf(
     "Both" to "Keduanya",
     "Wallpaper set" to "Wallpaper berhasil diatur",
     "Couldn't set the wallpaper" to "Gagal mengatur wallpaper",
+    "Setting wallpaper…" to "Mengatur wallpaper…",
 )
 
 private val JV = mapOf(
@@ -216,6 +217,7 @@ private val JV = mapOf(
     "Both" to "Loro-lorone",
     "Wallpaper set" to "Wallpaper kasil disetel",
     "Couldn't set the wallpaper" to "Gagal nyetel wallpaper",
+    "Setting wallpaper…" to "Nyetel wallpaper…",
 )
 
 private val TR = mapOf("id" to ID, "jv" to JV)

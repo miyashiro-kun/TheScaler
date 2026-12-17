@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.material.icons.filled.Check
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -334,6 +335,8 @@ fun Viewer(item: Item, onClose: () -> Unit) {
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var wallpaper by remember { mutableStateOf(false) }
+    var wpPhase by remember { mutableStateOf<FeedbackPhase?>(null) }     // spinner, then success or failure, in the middle of the screen
+    var wpWhere by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(item) {
         withContext(Dispatchers.IO) {
@@ -372,6 +375,13 @@ fun Viewer(item: Item, onClose: () -> Unit) {
         }
     }
 
+    wpPhase?.let { ph ->
+        StatusToast(
+            phase = ph, loadingText = t("Setting wallpaper…"), successText = t("Wallpaper set"),
+            failureText = t("Couldn't set the wallpaper"), detail = wpWhere, onDismiss = { wpPhase = null }
+        )
+    }
+
     if (wallpaper) AlertDialog(
         onDismissRequest = { wallpaper = false },
         title = { Text(t("Set as wallpaper")) },
@@ -385,9 +395,14 @@ fun Viewer(item: Item, onClose: () -> Unit) {
                 ).forEach { (label, flag) ->
                     FilledTonalButton({
                         wallpaper = false
+                        wpWhere = label
+                        wpPhase = FeedbackPhase.Loading
                         scope.launch {
+                            val t0 = System.currentTimeMillis()
                             val ok = withContext(Dispatchers.IO) { setWallpaper(c, item.uri, flag) }
-                            Toast.makeText(c, t(if (ok) "Wallpaper set" else "Couldn't set the wallpaper"), Toast.LENGTH_SHORT).show()
+                            val rest = 800 - (System.currentTimeMillis() - t0)      // never let the spinner flash by
+                            if (rest > 0) delay(rest)
+                            wpPhase = if (ok) FeedbackPhase.Success else FeedbackPhase.Failure
                         }
                     }, Modifier.fillMaxWidth()) { Text(label) }
                 }
