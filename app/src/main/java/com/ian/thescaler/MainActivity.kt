@@ -103,6 +103,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
     var inSize by remember { mutableStateOf(0 to 0) }
     var savedUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var savePhase by remember { mutableStateOf<FeedbackPhase?>(null) }      // spinner + toast while saving the result
     var showUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (ui.updateChecked) return@LaunchedEffect
@@ -175,7 +176,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
 
     AppBackground {
         // ---------- Main tabs ----------
-        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
             CompositionLocalProvider(LocalUiState provides ui) { TabTransition(tab, prefs.pageFx) { page ->
                 when (page) {
                     0 -> HomeScreen(prefs, allModels, model, { selectModel(it) }, { pick() }, { open = it }, { tab = 1 }, refresh, bottomSpace)
@@ -281,9 +282,21 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
                     }
                 },
                 onSave = {
-                    work {
-                        val full = afterFull ?: return@work
-                        savedUri = save(c, full, opts(), b); message = t("Saved to Pictures/TheScaler"); refresh++
+                    val full = afterFull
+                    if (full != null && !busy && savePhase == null) {
+                        val o = opts()
+                        busy = true
+                        savePhase = FeedbackPhase.Loading
+                        scope.launch {
+                            val t0 = System.currentTimeMillis()
+                            val uri = runCatching { withContext(Dispatchers.IO) { save(c, full, o, b) } }.getOrNull()
+                            // Keeps the spinner up long enough to be seen on fast saves.
+                            val rest = 800 - (System.currentTimeMillis() - t0)
+                            if (rest > 0) delay(rest)
+                            if (uri != null) { savedUri = uri; message = t("Saved to Pictures/TheScaler"); refresh++ }
+                            busy = false
+                            savePhase = if (uri != null) FeedbackPhase.Success else FeedbackPhase.Failure
+                        }
                     }
                 }
             )
@@ -298,5 +311,13 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
 
         // ---------- Viewer ----------
         open?.let { item -> Overlay { Viewer(item, ui) { open = null; refresh++ } } }
+
+        // ---------- Save status (spinner, then success / failure) ----------
+        savePhase?.let { ph ->
+            StatusToast(
+                phase = ph, loadingText = t("Saving…"), successText = t("Saved"),
+                failureText = t("Couldn't save the image"), detail = "Pictures/TheScaler", onDismiss = { savePhase = null }
+            )
+        }
     }
 }

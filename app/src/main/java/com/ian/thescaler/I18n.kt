@@ -99,6 +99,7 @@ private val ID = mapOf(
     "Upscaling %d of %d… keep the app open" to "Meng-upscale %d dari %d… biarkan aplikasi tetap terbuka",
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpan ke Pictures/TheScaler",
     "Saved to Pictures/TheScaler" to "Disimpan ke Pictures/TheScaler",
+    "Saving…" to "Menyimpan…", "Couldn't save the image" to "Gagal menyimpan gambar",
     "Upscaling failed. A Vulkan GPU is required, or try a smaller tile size." to
         "Upscale gagal. Dibutuhkan GPU Vulkan, atau coba ukuran tile yang lebih kecil.",
     "General photos" to "Foto umum", "Fast and light" to "Cepat dan ringan", "Art and illustration" to "Seni dan ilustrasi",
@@ -223,6 +224,7 @@ private val JV = mapOf(
     "Upscaling %d of %d… keep the app open" to "Lagi upscale %d saka %d… aplikasi aja ditutup",
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpen menyang Pictures/TheScaler",
     "Saved to Pictures/TheScaler" to "Disimpen menyang Pictures/TheScaler",
+    "Saving…" to "Nyimpen…", "Couldn't save the image" to "Gagal nyimpen gambar",
     "Upscaling failed. A Vulkan GPU is required, or try a smaller tile size." to
         "Upscale gagal. Butuh GPU Vulkan, utawa coba ukuran tile sing luwih cilik.",
     "General photos" to "Foto umum", "Fast and light" to "Cepet lan entheng", "Art and illustration" to "Seni lan ilustrasi",
