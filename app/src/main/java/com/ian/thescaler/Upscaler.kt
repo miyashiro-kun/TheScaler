@@ -254,7 +254,7 @@ fun upscale(
     onRetry: (tile: Int) -> Unit = {},
 ): Bitmap {
     val kind = o.model.kind
-    val (param, bin) = if (kind == Kind.NCNN) files(c, o.model) else "" to ""
+    val (param, bin) = if (kind == Kind.NCNN) files(c, o.model) else listOf("", "")
     val s = o.model.scale
     val failed = t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.")
     val noMemory = t("Not enough memory for this size. Try a smaller output size.")
