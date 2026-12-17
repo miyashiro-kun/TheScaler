@@ -69,6 +69,7 @@ private val ID = mapOf(
     "Lower values use less memory but are slower." to "Nilai lebih kecil memakai lebih sedikit memori tapi lebih lambat.",
     "TTA mode" to "Mode TTA", "Better quality, about 8× slower" to "Kualitas lebih baik, sekitar 8× lebih lambat",
     "Output" to "Hasil", "Default scale" to "Skala bawaan", "4× (best)" to "4× (terbaik)", "Default format" to "Format bawaan",
+    "Sharpness: %d%%" to "Ketajaman: %d%%",
     "Quality: %d%%" to "Kualitas: %d%%", "Language" to "Bahasa", "Choose the app language" to "Pilih bahasa aplikasi",
     "About" to "Tentang", "The Scaler %s" to "The Scaler %s",
     "Unofficial port based on Upscayl (AGPL-3.0). Engine: upscayl-ncnn, Real-ESRGAN and ncnn." to
@@ -199,6 +200,7 @@ private val JV = mapOf(
     "Lower values use less memory but are slower." to "Nilai sing luwih cilik nganggo memori luwih sithik nanging luwih alon.",
     "TTA mode" to "Mode TTA", "Better quality, about 8× slower" to "Kualitas luwih apik, kira-kira 8× luwih alon",
     "Output" to "Asil", "Default scale" to "Skala bawaan", "4× (best)" to "4× (paling apik)", "Default format" to "Format bawaan",
+    "Sharpness: %d%%" to "Ketajaman: %d%%",
     "Quality: %d%%" to "Kualitas: %d%%", "Language" to "Basa", "Choose the app language" to "Pilih basa aplikasi",
     "About" to "Babagan", "The Scaler %s" to "The Scaler %s",
     "Unofficial port based on Upscayl (AGPL-3.0). Engine: upscayl-ncnn, Real-ESRGAN and ncnn." to

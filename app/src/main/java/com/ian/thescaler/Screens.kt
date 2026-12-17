@@ -573,6 +573,7 @@ fun EditorScreen(
     activePresetId: String?, onPreset: (Preset) -> Unit,
     outScale: Int, onScale: (Int) -> Unit,
     targetMode: Int, onTargetMode: (Int) -> Unit, targetPx: Int, onTargetPx: (Int) -> Unit,
+    sharp: Float, onSharp: (Float) -> Unit,
     busy: Boolean, message: String,
     upscaling: Boolean, onCancel: () -> Unit,
     onBack: () -> Unit, onReset: () -> Unit, onUpscale: () -> Unit,
@@ -650,6 +651,10 @@ fun EditorScreen(
                 SmallLabel(t("Model"))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     models.forEach { FilterChip(it.id == model.id, { onModel(it) }, { Text(it.label.removeSuffix(" (custom)")) }, enabled = !busy) }
+                }
+                if (model.kind == Kind.CLASSIC) {
+                    SmallLabel(t("Sharpness: %d%%", (sharp * 100).toInt()))
+                    Slider(sharp, onSharp, valueRange = 0f..2f, enabled = !busy)
                 }
             }
         }

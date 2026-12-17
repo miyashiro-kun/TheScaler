@@ -12,11 +12,11 @@ import kotlin.math.sin
 /** Set by the Cancel button; the engines that are not the ncnn GPU one look at it between pieces of work. */
 object Cancel { @Volatile var flag = false }
 
-/** Instant (no AI) styles: plain Lanczos with a light sharpen, or Lanczos with an edge "shock" pass for flat art. */
+/** Instant (no AI) styles: Lanczos with an unsharp mask, or the same plus an edge "shock" pass for flat art. */
 enum class ClassicStyle { Lanczos, Anime }
 
 /** Blocks are small here so the working buffers stay a few MB even at 4×. */
-private const val CBLOCK = 512
+private const val CBLOCK = 256
 /** Rows of the result handled by one parallel job. */
 private const val STRIP = 32
 
@@ -42,12 +42,115 @@ private fun clamp8(v: Float): Int = if (v <= 0f) 0 else if (v >= 255f) 255 else 
 
 private fun luma(p: Int): Int = (((p shr 16) and 255) * 77 + ((p shr 8) and 255) * 150 + (p and 255) * 29) shr 8
 
+/** Box blur of radius [r] along rows (edges replicated). */
+private fun boxH(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+    val n = 2 * r + 1
+    IntStream.range(0, h).parallel().forEach { y ->
+        val b = y * w
+        var sum = 0
+        for (k in -r..r) sum += src[b + k.coerceIn(0, w - 1)]
+        for (x in 0 until w) {
+            dst[b + x] = (sum + n / 2) / n
+            sum += src[b + min(w - 1, x + r + 1)] - src[b + max(0, x - r)]
+        }
+    }
+}
+
+/** Box blur of radius [r] along columns (edges replicated). */
+private fun boxV(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+    val n = 2 * r + 1
+    IntStream.range(0, w).parallel().forEach { x ->
+        var sum = 0
+        for (k in -r..r) sum += src[k.coerceIn(0, h - 1) * w + x]
+        for (y in 0 until h) {
+            dst[y * w + x] = (sum + n / 2) / n
+            sum += src[min(h - 1, y + r + 1) * w + x] - src[max(0, y - r) * w + x]
+        }
+    }
+}
+
+/** Two box blurs in a row look close to a Gaussian. */
+private fun softBlur(a: IntArray, w: Int, h: Int, r: Int): IntArray {
+    val t = IntArray(a.size); val b = IntArray(a.size)
+    boxH(a, t, w, h, r); boxV(t, b, w, h, r)
+    boxH(b, t, w, h, r); boxV(t, b, w, h, r)
+    return b
+}
+
+/** Smallest ([max] false) or largest ([max] true) value in a (2r+1) square, as two passes. */
+private fun extreme(a: IntArray, w: Int, h: Int, r: Int, max: Boolean): IntArray {
+    val t = IntArray(a.size); val o = IntArray(a.size)
+    IntStream.range(0, h).parallel().forEach { y ->
+        val b = y * w
+        for (x in 0 until w) {
+            var v = a[b + x]
+            for (k in -r..r) { val q = a[b + (x + k).coerceIn(0, w - 1)]; if (if (max) q > v else q < v) v = q }
+            t[b + x] = v
+        }
+    }
+    IntStream.range(0, h).parallel().forEach { y ->
+        for (x in 0 until w) {
+            var v = t[y * w + x]
+            for (k in -r..r) { val q = t[(y + k).coerceIn(0, h - 1) * w + x]; if (if (max) q > v else q < v) v = q }
+            o[y * w + x] = v
+        }
+    }
+    return o
+}
+
+/**
+ * Sharpens the brightness of [res] (rw × rh packed ARGB) and returns the new colours for its centre
+ * (cw × ch pixels starting at [cx0],[cy0]). The radius follows the enlargement: a 4× picture is smooth over
+ * several pixels, so a 1-pixel mask would change nothing.
+ */
+private fun sharpen(res: IntArray, rw: Int, rh: Int, cx0: Int, cy0: Int, cw: Int, ch: Int, r: Int, style: ClassicStyle, sharp: Float): IntArray {
+    val n = rw * rh
+    val y0 = IntArray(n) { luma(res[it]) }
+    val blur = softBlur(y0, rw, rh, r)
+    val amount = if (style == ClassicStyle.Anime) 0.9f * sharp else 1.3f * sharp
+    // Unsharp mask on brightness; tiny differences (noise) are faded out, real edges get the full amount.
+    val ys = IntArray(n) {
+        val d = (y0[it] - blur[it]).toFloat()
+        val g = if (abs(d) >= 4f) 1f else abs(d) / 4f
+        clamp8(y0[it] + amount * g * d)
+    }
+    val yf = if (style == ClassicStyle.Anime) {
+        // Shock filter: a pixel on a soft edge is pulled to the nearer of the darkest / lightest value around it.
+        val rs = max(1, (r * 2 + 1) / 3)
+        val lo = extreme(ys, rw, rh, rs, false)
+        val hi = extreme(ys, rw, rh, rs, true)
+        val k = 0.85f * min(1f, 0.35f + 0.65f * sharp)
+        IntArray(n) {
+            val e = hi[it] - lo[it]
+            if (e < 14) ys[it] else {
+                val dmin = ys[it] - lo[it]; val dmax = hi[it] - ys[it]
+                val target = if (dmin < dmax) lo[it] else hi[it]
+                val tt = k * 2f * min(dmin, dmax) / e        // 0 on a clean edge, strongest on a blurred one
+                clamp8(ys[it] + tt * (target - ys[it]))
+            }
+        }
+    } else ys
+    val out = IntArray(cw * ch)
+    IntStream.range(0, ch).parallel().forEach { y ->
+        for (x in 0 until cw) {
+            val i = (cy0 + y) * rw + cx0 + x
+            val c = res[i]
+            val d = yf[i] - y0[i]                             // the brightness change, added to every colour
+            out[y * cw + x] = (c and (255 shl 24)) or
+                (clamp8((((c shr 16) and 255) + d).toFloat()) shl 16) or
+                (clamp8((((c shr 8) and 255) + d).toFloat()) shl 8) or
+                clamp8(((c and 255) + d).toFloat())
+        }
+    }
+    return out
+}
+
 /**
  * Resizes [src] into [out] (already the final size, never smaller than [src]) with Lanczos-3, block by block,
  * then sharpens. Works for any scale factor, uses all cores and does not need a GPU.
  * [alpha]: the image has transparency, which is filtered together with the colours (premultiplied).
  */
-internal fun classicUpscale(src: Bitmap, out: Bitmap, style: ClassicStyle, alpha: Boolean, onProgress: (Int, Int) -> Unit) {
+internal fun classicUpscale(src: Bitmap, out: Bitmap, style: ClassicStyle, alpha: Boolean, sharp: Float, onProgress: (Int, Int) -> Unit) {
     val w = src.width; val h = src.height
     val ow = out.width; val oh = out.height
     val fx = ow.toDouble() / w
@@ -56,6 +159,8 @@ internal fun classicUpscale(src: Bitmap, out: Bitmap, style: ClassicStyle, alpha
     val parts = (xs.size - 1) * (ys.size - 1)
     fun edgeX(x: Int) = if (x >= w) ow else Math.round(x * fx).toInt()
     fun edgeY(y: Int) = if (y >= h) oh else Math.round(y * fy).toInt()
+    // Sharpening radius in result pixels: about 0.7 × the enlargement (1 to 6).
+    val rad = Math.round(max(fx, fy) * 0.7).toInt().coerceIn(1, 6)
     var part = 0
     for (yi in 0 until ys.size - 1) for (xi in 0 until xs.size - 1) {
         part++
@@ -70,9 +175,10 @@ internal fun classicUpscale(src: Bitmap, out: Bitmap, style: ClassicStyle, alpha
 
         val dx0 = edgeX(x0); val dx1 = edgeX(x1); val dy0 = edgeY(y0); val dy1 = edgeY(y1)
         if (dx1 <= dx0 || dy1 <= dy0) continue
-        // One extra result pixel on every side that has a neighbour: the sharpen pass looks at 3 × 3.
-        val rx0 = max(0, dx0 - 1); val rx1 = min(ow, dx1 + 1)
-        val ry0 = max(0, dy0 - 1); val ry1 = min(oh, dy1 + 1)
+        // A margin of the sharpening radius on every side that has a neighbour, so the blocks join without seams.
+        val m = rad * 2 + 1
+        val rx0 = max(0, dx0 - m); val rx1 = min(ow, dx1 + m)
+        val ry0 = max(0, dy0 - m); val ry1 = min(oh, dy1 + m)
         val rw = rx1 - rx0; val rh = ry1 - ry0
 
         val cIdx = IntArray(rw); val cW = FloatArray(rw * 6)
@@ -131,48 +237,8 @@ internal fun classicUpscale(src: Bitmap, out: Bitmap, style: ClassicStyle, alpha
 
         // Sharpen pass over the centre of the region only.
         val cw = dx1 - dx0; val ch = dy1 - dy0
-        val outBuf = IntArray(cw * ch)
-        IntStream.range(0, ch).parallel().forEach { y ->
-            val cy = dy0 + y - ry0
-            val ym = max(0, cy - 1); val yp = min(rh - 1, cy + 1)
-            for (x in 0 until cw) {
-                val cx = dx0 + x - rx0
-                val xm = max(0, cx - 1); val xp = min(rw - 1, cx + 1)
-                val c = res[cy * rw + cx]
-                if (style == ClassicStyle.Lanczos) {
-                    var sr = 0; var sg = 0; var sb = 0
-                    for (yy in ym..yp) for (xx in xm..xp) {
-                        val p = res[yy * rw + xx]
-                        sr += (p shr 16) and 255; sg += (p shr 8) and 255; sb += p and 255
-                    }
-                    val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
-                    // Unsharp mask: add back 60% of what a 3 × 3 blur removes.
-                    val nr = clamp8(r + 0.6f * (r - sr / 9f)); val ng = clamp8(g + 0.6f * (g - sg / 9f)); val nb = clamp8(b + 0.6f * (b - sb / 9f))
-                    outBuf[y * cw + x] = (c and (255 shl 24)) or (nr shl 16) or (ng shl 8) or nb
-                } else {
-                    // Shock filter: a pixel on a soft edge is pulled towards the nearer of the darkest and lightest neighbour.
-                    val lc = luma(c)
-                    var lmin = 255; var lmax = 0; var pmin = c; var pmax = c
-                    for (yy in ym..yp) for (xx in xm..xp) {
-                        val p = res[yy * rw + xx]
-                        val l = luma(p)
-                        if (l < lmin) { lmin = l; pmin = p }
-                        if (l > lmax) { lmax = l; pmax = p }
-                    }
-                    val e = lmax - lmin
-                    if (e < 12) { outBuf[y * cw + x] = c } else {
-                        val dmin = lc - lmin; val dmax = lmax - lc
-                        val target = if (dmin < dmax) pmin else pmax
-                        val tt = 0.7f * 2f * min(dmin, dmax) / e       // 0 on a clean edge, up to 0.7 on a blurred one
-                        val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
-                        val nr = clamp8(r + tt * (((target shr 16) and 255) - r))
-                        val ng = clamp8(g + tt * (((target shr 8) and 255) - g))
-                        val nb = clamp8(b + tt * ((target and 255) - b))
-                        outBuf[y * cw + x] = (c and (255 shl 24)) or (nr shl 16) or (ng shl 8) or nb
-                    }
-                }
-            }
-        }
+        val outBuf = if (sharp <= 0.01f) IntArray(cw * ch) { res[(dy0 - ry0 + it / cw) * rw + dx0 - rx0 + it % cw] }
+                     else sharpen(res, rw, rh, dx0 - rx0, dy0 - ry0, cw, ch, rad, style, sharp)
         out.setPixels(outBuf, 0, cw, dx0, dy0, cw, ch)
     }
 }

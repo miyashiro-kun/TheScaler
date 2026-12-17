@@ -34,6 +34,7 @@ class Prefs(c: Context) {
     var tile by mutableFloatStateOf(sp.getFloat("tile", 100f))
         private set
     var tta by mutableStateOf(sp.getBoolean("tta", false))
+    var sharp by mutableFloatStateOf(sp.getFloat("sharp", 1f))      // sharpening of the instant modes, 0..2
         private set
 
     // Output defaults
@@ -90,6 +91,7 @@ class Prefs(c: Context) {
     fun updateGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
     fun updateGradient(v: Boolean) { gradient = v; sp.edit().putBoolean("gradient", v).apply() }
     fun updateTile(v: Float) { tile = v; sp.edit().putFloat("tile", v).apply() }
+    fun updateSharp(v: Float) { sharp = v; sp.edit().putFloat("sharp", v).apply() }
     fun updateTta(v: Boolean) { tta = v; sp.edit().putBoolean("tta", v).apply() }
     fun updateOutScale(v: Int) { outScale = v; sp.edit().putInt("outScale", v).apply() }
     fun updateFormat(v: String) { format = v; sp.edit().putString("format", v).apply() }

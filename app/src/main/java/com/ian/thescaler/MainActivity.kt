@@ -121,7 +121,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
     var model by remember { mutableStateOf((BUILTIN + customs).firstOrNull { it.id == prefs.modelId } ?: BUILTIN[0]) }
 
     fun selectModel(m: Model) { model = m; prefs.updateModelId(m.id) }
-    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt(), prefs.targetMode, prefs.targetPx)
+    fun opts() = Opts(model, prefs.outScale, prefs.tile.toInt(), prefs.tta, prefs.format, prefs.quality.toInt(), prefs.targetMode, prefs.targetPx, prefs.sharp)
 
     fun work(block: suspend () -> Unit) {
         busy = true
@@ -203,7 +203,8 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
                 },
                 outScale = prefs.outScale, onScale = { prefs.updateOutScale(it) },
                 targetMode = prefs.targetMode, onTargetMode = { prefs.updateTargetMode(it) },
-                targetPx = prefs.targetPx, onTargetPx = { prefs.updateTargetPx(it) }, busy = busy, message = message,
+                targetPx = prefs.targetPx, onTargetPx = { prefs.updateTargetPx(it) },
+                sharp = prefs.sharp, onSharp = { prefs.updateSharp(it) }, busy = busy, message = message,
                 onBack = { stage = "" },
                 onReset = { stage = ""; uris = emptyList(); before = null; afterFull?.recycle(); afterFull = null },
                 upscaling = upscaling,

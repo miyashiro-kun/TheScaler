@@ -115,6 +115,7 @@ const val MAX_FACTOR = 4
 class Opts(
     val model: Model, val outScale: Int, val tile: Int, val tta: Boolean, val format: String, val quality: Int,
     val targetMode: Int = T_SCALE, val targetPx: Int = 0,
+    /** Strength of the sharpening in the instant (no AI) modes, 0 = off, 1 = normal. */ val sharp: Float = 1f,
 )
 
 class OutSize(
@@ -264,7 +265,7 @@ fun upscale(
         if (kind == Kind.CLASSIC) {
             // No AI: resized straight to the wanted size, so there is no 4× detour.
             val alpha = Native.hasTransparency(src)
-            classicUpscale(src, out, if (o.model.id == "classic-anime") ClassicStyle.Anime else ClassicStyle.Lanczos, alpha, onProgress)
+            classicUpscale(src, out, if (o.model.id == "classic-anime") ClassicStyle.Anime else ClassicStyle.Lanczos, alpha, o.sharp, onProgress)
             out.setHasAlpha(alpha)
             return out
         }
