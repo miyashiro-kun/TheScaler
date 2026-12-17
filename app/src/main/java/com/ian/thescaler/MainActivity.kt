@@ -94,7 +94,11 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
     var open by remember { mutableStateOf<Item?>(null) }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var before by remember { mutableStateOf<Bitmap?>(null) }
-    var after by remember { mutableStateOf<Bitmap?>(null) }
+    var after by remember { mutableStateOf<Bitmap?>(null) }                 // reduced copies, for the screen
+    var afterFull by remember { mutableStateOf<Bitmap?>(null) }             // the real result, kept for saving (single image only)
+    var srcSize by remember { mutableStateOf(0 to 0) }                      // real size of the first picked image
+    var outSize by remember { mutableStateOf(0 to 0) }                      // real size of the shown result
+    var inSize by remember { mutableStateOf(0 to 0) }
     var savedUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
@@ -132,7 +136,8 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
     /** Opens the editor for these images (from the photo picker or from another app's Share menu). */
     fun startEditor(list: List<Uri>) {
         stage = "editor"; uris = list; before = null; after = null; savedUri = null; message = ""
-        work { before = decode(c, list[0]) }
+        afterFull?.recycle(); afterFull = null
+        work { val p = decodePreview(c, list[0], 4_000_000); srcSize = p.w to p.h; before = p.bmp }
     }
     val picker = rememberLauncherForActivityResult(PickMultipleVisualMedia(50)) { list ->
         if (list.isNotEmpty()) startEditor(list)
@@ -144,7 +149,7 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
         }
     }
     fun pick() = picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-    fun share(uri: Uri) = ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mimeOf(prefs.format))
+    fun share(uri: Uri) = ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(c.contentResolver.getType(uri) ?: mimeOf(prefs.format))
         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     // Images shared from another app. A running upscale is never interrupted.
@@ -170,7 +175,7 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
             Crossfade(tab, label = "tab") { t ->
                 when (t) {
                     0 -> HomeScreen(prefs, allModels, model, { selectModel(it) }, { pick() }, { open = it }, { tab = 1 }, refresh, bottomSpace)
-                    1 -> HistoryScreen({ open = it }, refresh, bottomSpace)
+                    1 -> HistoryScreen({ open = it }, refresh, bottomSpace) { refresh++ }
                     2 -> SettingsScreen(prefs, allModels, model, { selectModel(it) }, { modelPicker.launch(arrayOf("*/*")) },
                         { deleteModel(it) }, message, busy, bottomSpace)
                     else -> ThemeScreen(prefs, bottomSpace)
@@ -182,12 +187,19 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
         // ---------- Editor ----------
         if (stage == "editor") Overlay {
             EditorScreen(
-                count = uris.size, before = before, models = allModels, model = model, onModel = { selectModel(it) },
+                count = uris.size, before = before, srcW = srcSize.first, srcH = srcSize.second,
+                models = allModels, model = model, onModel = { selectModel(it) },
+                activePresetId = activePreset(model.id, prefs.tta, prefs.tile.toInt())?.id,
+                onPreset = { p ->
+                    BUILTIN.firstOrNull { it.id == p.modelId }?.let { selectModel(it) }
+                    prefs.updateTta(p.tta)
+                    p.tile?.let { prefs.updateTile(it.toFloat()) }
+                },
                 outScale = prefs.outScale, onScale = { prefs.updateOutScale(it) },
                 targetMode = prefs.targetMode, onTargetMode = { prefs.updateTargetMode(it) },
                 targetPx = prefs.targetPx, onTargetPx = { prefs.updateTargetPx(it) }, busy = busy, message = message,
                 onBack = { stage = "" },
-                onReset = { stage = ""; uris = emptyList(); before = null },
+                onReset = { stage = ""; uris = emptyList(); before = null; afterFull?.recycle(); afterFull = null },
                 upscaling = upscaling,
                 onCancel = { runId[0]++; Native.setCancel(true); busy = false; upscaling = false; message = t("Cancelled") },
                 onUpscale = {
@@ -195,6 +207,7 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
                     val run = ++runId[0]
                     val list = uris
                     busy = true; upscaling = true
+                    afterFull?.recycle(); afterFull = null
                     message = t("Upscaling %d of %d… keep the app open", 1, list.size)
                     scope.launch {
                         try {
@@ -206,16 +219,28 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
                                         val batch = list.size > 1
                                         for ((i, u) in list.withIndex()) {
                                             if (runId[0] != run) return@withContext
-                                            message = t("Upscaling %d of %d… keep the app open", i + 1, list.size)
+                                            val base = t("Upscaling %d of %d… keep the app open", i + 1, list.size)
+                                            message = base
                                             val src = decode(c, u)
                                             if (runId[0] != run) return@withContext
                                             // The engine stays loaded for the whole batch; on GPU memory errors the tile is halved and retried.
-                                            val out = upscale(c, src, o) { tile ->
-                                                message = t("Retrying with a smaller tile (%d)…", tile)
-                                            }
-                                            if (runId[0] != run) return@withContext
-                                            savedUri = if (batch) save(c, out, o, src) else null
-                                            before = src; after = out
+                                            // Big photos are done block by block, which is shown as "Part x of y".
+                                            val out = upscale(c, src, o,
+                                                onProgress = { part, parts -> message = if (parts > 1) base + " · " + t("Part %d of %d", part, parts) else base },
+                                                onRetry = { tile -> message = t("Retrying with a smaller tile (%d)…", tile) })
+                                            if (runId[0] != run) { out.recycle(); return@withContext }
+                                            // The screen only gets reduced copies: Android cannot draw a bitmap above 100 MB.
+                                            val shownAfter = previewOf(out)
+                                            val shownBefore = previewOf(src)
+                                            inSize = src.width to src.height
+                                            outSize = out.width to out.height
+                                            if (batch) {
+                                                savedUri = save(c, out, o, src)
+                                                afterFull = null
+                                                if (shownAfter !== out) out.recycle()
+                                            } else { savedUri = null; afterFull = out }
+                                            if (shownBefore !== src) src.recycle()
+                                            before = shownBefore; after = shownAfter
                                         }
                                         if (runId[0] != run) return@withContext
                                         message = if (batch) t("Saved %d images to Pictures/TheScaler", list.size) else ""
@@ -238,17 +263,25 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
         val b = before
         if (stage == "result" && a != null && b != null) Overlay {
             ResultScreen(
-                before = b, after = a, format = prefs.format, onFormat = { prefs.updateFormat(it); savedUri = null },
+                before = b, after = a, beforeSize = inSize, afterSize = outSize, batch = afterFull == null,
+                format = prefs.format, onFormat = { prefs.updateFormat(it); savedUri = null },
                 quality = prefs.quality, onQuality = { prefs.updateQuality(it); savedUri = null },
-                busy = busy, message = message, saved = savedUri != null,
+                busy = busy, message = message, saved = savedUri != null || afterFull == null,
                 onBack = { stage = "" },
                 onShare = {
                     work {
-                        if (savedUri == null) { savedUri = save(c, a, opts(), b); refresh++ }
-                        withContext(Dispatchers.Main) { share(savedUri!!) }
+                        val full = afterFull
+                        if (savedUri == null && full != null) { savedUri = save(c, full, opts(), b); refresh++ }
+                        val u = savedUri
+                        if (u != null) withContext(Dispatchers.Main) { share(u) }
                     }
                 },
-                onSave = { work { savedUri = save(c, a, opts(), b); message = t("Saved to Pictures/TheScaler"); refresh++ } }
+                onSave = {
+                    work {
+                        val full = afterFull ?: return@work
+                        savedUri = save(c, full, opts(), b); message = t("Saved to Pictures/TheScaler"); refresh++
+                    }
+                }
             )
         }
 

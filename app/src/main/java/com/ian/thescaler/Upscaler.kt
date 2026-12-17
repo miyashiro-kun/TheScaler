@@ -1,9 +1,14 @@
 package com.ian.thescaler
 
+import android.app.WallpaperManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -27,6 +32,10 @@ object Native {
     external fun destroy(handle: Long)
     /** Upscales [input] into [output] (both ARGB_8888, output is scale times larger). 0 = ok, -2 = cancelled, else failure. */
     external fun run(handle: Long, input: Bitmap, output: Bitmap): Int
+    /** true when any pixel of [bmp] (ARGB_8888) is not fully opaque. */
+    external fun hasTransparency(bmp: Bitmap): Boolean
+    /** Gives [out] (upscaled, opaque RGB) the alpha of [src] enlarged to its size. 0 = ok. */
+    external fun applyAlpha(out: Bitmap, src: Bitmap): Int
 }
 
 /** App-lifetime scope for work that must outlive any screen (engine clean-up, update download). */
@@ -66,7 +75,18 @@ object EngineCache {
     }
 }
 
-const val MAX_PIXELS = 1_000_000
+/** Largest input that is processed at full size (bigger ones are shrunk to fit). */
+const val MAX_IN_PIXELS = 48_000_000
+/** Largest result. A 48 MP ARGB bitmap needs about 190 MB, which is what a phone can still handle safely. */
+const val MAX_OUT_PIXELS = 48_000_000
+/** Bitmaps shown on screen. Android refuses to draw a bitmap above 100 MB, so previews stay well below that. */
+const val PREVIEW_PIXELS = 16_000_000
+const val PREVIEW_SIDE = 4800
+/** Copy of the original kept next to a result for the before/after view. */
+const val ORIGINAL_PIXELS = 6_000_000
+/** Big images are upscaled in blocks of this size (plus [OVERLAP] on every side that has a neighbour). */
+private const val BLOCK = 1024
+private const val OVERLAP = 16
 
 class Model(val id: String, val label: String, val custom: Boolean) {
     // Custom models name their scale like "name-x2" or "name-2x"; default is 4.
@@ -86,7 +106,11 @@ class Opts(
     val targetMode: Int = T_SCALE, val targetPx: Int = 0,
 )
 
-class OutSize(val w: Int, val h: Int, /** true when the wanted size was above [MAX_FACTOR] and got capped */ val limited: Boolean)
+class OutSize(
+    val w: Int, val h: Int,
+    /** true when the wanted size was above [MAX_FACTOR] and got capped */ val limited: Boolean,
+    /** true when the result would have been above [MAX_OUT_PIXELS] and got capped */ val capped: Boolean = false,
+)
 
 /** Final size for an input of [w] x [h]. [scale] is used in T_SCALE mode, [px] in the two target modes. Never smaller than the input. */
 fun outputSize(w: Int, h: Int, mode: Int, scale: Int, px: Int): OutSize {
@@ -95,8 +119,13 @@ fun outputSize(w: Int, h: Int, mode: Int, scale: Int, px: Int): OutSize {
         T_LONG -> px.toDouble() / maxOf(w, h)
         else -> scale.toDouble()
     }
-    val f = want.coerceIn(1.0, MAX_FACTOR.toDouble())
-    return OutSize(Math.round(w * f).toInt().coerceAtLeast(1), Math.round(h * f).toInt().coerceAtLeast(1), want > MAX_FACTOR)
+    val wanted = want.coerceIn(1.0, MAX_FACTOR.toDouble())
+    val room = Math.sqrt(MAX_OUT_PIXELS.toDouble() / (w.toDouble() * h)).coerceAtLeast(1.0)
+    val f = minOf(wanted, room)
+    return OutSize(
+        Math.round(w * f).toInt().coerceAtLeast(1), Math.round(h * f).toInt().coerceAtLeast(1),
+        want > MAX_FACTOR, wanted > room + 1e-9
+    )
 }
 
 val BUILTIN = listOf(
@@ -128,48 +157,141 @@ private fun files(c: Context, m: Model) = listOf("param", "bin").map { ext ->
     }.also { }
 }.map { it.path }
 
-fun decode(c: Context, uri: Uri): Bitmap =
+private fun toArgb(b: Bitmap): Bitmap =
+    if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false).also { b.recycle() }
+
+/** Full-size decode for upscaling. Only an extreme image (above [MAX_IN_PIXELS]) is shrunk. */
+fun decode(c: Context, uri: Uri): Bitmap = toArgb(
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         val n = info.size.width.toLong() * info.size.height
-        if (n > MAX_PIXELS) {
-            val s = Math.sqrt(MAX_PIXELS.toDouble() / n)
-            d.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
+        if (n > MAX_IN_PIXELS) {
+            val s = Math.sqrt(MAX_IN_PIXELS.toDouble() / n)
+            d.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1))
         }
-    }.copy(Bitmap.Config.ARGB_8888, false)
+    }
+)
+
+/** A bitmap for the screen plus the real size of the image it stands for. */
+class Preview(val bmp: Bitmap, val w: Int, val h: Int)
+
+/** Decodes a reduced copy (at most [maxPixels]) that is safe to draw, and reports the original size. */
+fun decodePreview(c: Context, uri: Uri, maxPixels: Int = PREVIEW_PIXELS): Preview {
+    var w = 0
+    var h = 0
+    val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        w = info.size.width; h = info.size.height
+        val n = w.toLong() * h
+        val f = minOf(1.0, Math.sqrt(maxPixels.toDouble() / n), PREVIEW_SIDE.toDouble() / maxOf(w, h))
+        if (f < 1.0) d.setTargetSize((w * f).toInt().coerceAtLeast(1), (h * f).toInt().coerceAtLeast(1))
+    }
+    return Preview(toArgb(bmp), w, h)
+}
+
+/** Viewer and wallpaper use this: sharp enough to zoom, small enough to draw. */
+fun decodeFull(c: Context, uri: Uri): Bitmap = decodePreview(c, uri, PREVIEW_PIXELS).bmp
+
+/** [b] itself when it is already small enough, otherwise a reduced copy that is safe to draw on screen. */
+fun previewOf(b: Bitmap, maxPixels: Int = PREVIEW_PIXELS): Bitmap {
+    val n = b.width.toLong() * b.height
+    val longest = maxOf(b.width, b.height)
+    var f = 1.0
+    if (n > maxPixels) f = Math.sqrt(maxPixels.toDouble() / n)
+    if (longest * f > PREVIEW_SIDE) f = PREVIEW_SIDE.toDouble() / longest
+    if (f >= 1.0) return b
+    val p = Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true)
+    p.setHasAlpha(b.hasAlpha())
+    return p
+}
 
 private const val MIN_TILE = 32
 
+/** Boundaries that cut [n] pixels into blocks of about [BLOCK]. A small image stays in one piece. */
+private fun cuts(n: Int): IntArray {
+    if (n <= BLOCK + 2 * OVERLAP) return intArrayOf(0, n)
+    val k = (n + BLOCK - 1) / BLOCK
+    return IntArray(k + 1) { (it.toLong() * n / k).toInt() }
+}
+
 /**
- * Must be called while holding [nativeLock]. Writes the result straight into the output bitmap (no int-array copies).
- * If the GPU runs out of memory the tile size is halved and the image is retried, down to [MIN_TILE].
+ * Must be called while holding [nativeLock].
+ *
+ * The image is cut into blocks. Each block is upscaled by the model and its centre is drawn straight into the
+ * final bitmap at the wanted size, so memory use does not grow with the size of the photo (only the result itself
+ * has to fit). Transparency is handled apart from the colours and put back at the end.
+ * If the GPU runs out of memory the tile size is halved and the block is retried, down to [MIN_TILE].
  */
-fun upscale(c: Context, src: Bitmap, o: Opts, onRetry: (tile: Int) -> Unit = {}): Bitmap {
+fun upscale(
+    c: Context, src: Bitmap, o: Opts,
+    onProgress: (part: Int, parts: Int) -> Unit = { _, _ -> },
+    onRetry: (tile: Int) -> Unit = {},
+): Bitmap {
     val (param, bin) = files(c, o.model)
     val s = o.model.scale
     val failed = t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.")
-    val big = Bitmap.createBitmap(src.width * s, src.height * s, Bitmap.Config.ARGB_8888)
-    var tile = o.tile.coerceAtLeast(MIN_TILE)
-    while (true) {
-        val h = EngineCache.acquire(param, bin, o.model.id, s, tile, o.tta)
-        check(h != 0L) { failed }
-        val code = Native.run(h, src, big)
-        if (code == 0) break
-        EngineCache.release()                       // a failed or cancelled engine is not reused
-        check(code != -2) { "cancelled" }
-        check(tile > MIN_TILE) { failed }
-        tile = (tile / 2).coerceAtLeast(MIN_TILE)
-        onRetry(tile)
-    }
+    val noMemory = t("Not enough memory for this size. Try a smaller output size.")
     val r = outputSize(src.width, src.height, o.targetMode, o.outScale, o.targetPx)
-    if (r.w == big.width && r.h == big.height) return big
-    val scaled = Bitmap.createScaledBitmap(big, r.w, r.h, true)
-    if (scaled !== big) big.recycle()
-    return scaled
+    val out = try { Bitmap.createBitmap(r.w, r.h, Bitmap.Config.ARGB_8888) } catch (e: OutOfMemoryError) { throw IllegalStateException(noMemory) }
+    try {
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val xs = cuts(src.width)
+        val ys = cuts(src.height)
+        val parts = (xs.size - 1) * (ys.size - 1)
+        val fx = r.w.toDouble() / src.width
+        val fy = r.h.toDouble() / src.height
+        fun edgeX(x: Int) = if (x >= src.width) r.w else Math.round(x * fx).toInt()
+        fun edgeY(y: Int) = if (y >= src.height) r.h else Math.round(y * fy).toInt()
+        var tile = o.tile.coerceAtLeast(MIN_TILE)
+        var part = 0
+        for (yi in 0 until ys.size - 1) for (xi in 0 until xs.size - 1) {
+            part++
+            onProgress(part, parts)
+            val x0 = xs[xi]; val x1 = xs[xi + 1]; val y0 = ys[yi]; val y1 = ys[yi + 1]
+            val ex0 = maxOf(0, x0 - OVERLAP); val ex1 = minOf(src.width, x1 + OVERLAP)
+            val ey0 = maxOf(0, y0 - OVERLAP); val ey1 = minOf(src.height, y1 + OVERLAP)
+            val block = if (ex0 == 0 && ey0 == 0 && ex1 == src.width && ey1 == src.height) src
+                        else Bitmap.createBitmap(src, ex0, ey0, ex1 - ex0, ey1 - ey0)
+            val big = Bitmap.createBitmap(block.width * s, block.height * s, Bitmap.Config.ARGB_8888)
+            while (true) {
+                val h = EngineCache.acquire(param, bin, o.model.id, s, tile, o.tta)
+                check(h != 0L) { failed }
+                val code = Native.run(h, block, big)
+                if (code == 0) break
+                EngineCache.release()                       // a failed or cancelled engine is not reused
+                check(code != -2) { "cancelled" }
+                check(tile > MIN_TILE) { failed }
+                tile = (tile / 2).coerceAtLeast(MIN_TILE)
+                onRetry(tile)
+            }
+            // Only the centre of the block is kept: the margin was there to give the edges their context.
+            canvas.drawBitmap(
+                big, Rect((x0 - ex0) * s, (y0 - ey0) * s, (x1 - ex0) * s, (y1 - ey0) * s),
+                Rect(edgeX(x0), edgeY(y0), edgeX(x1), edgeY(y1)), paint
+            )
+            big.recycle()
+            if (block !== src) block.recycle()
+        }
+        val alpha = Native.hasTransparency(src)
+        if (alpha) check(Native.applyAlpha(out, src) == 0) { failed }
+        out.setHasAlpha(alpha)
+        return out
+    } catch (e: OutOfMemoryError) {
+        out.recycle()
+        throw IllegalStateException(noMemory)
+    } catch (e: Throwable) {
+        out.recycle()
+        throw e
+    }
 }
 
+/** Saves [b] to Pictures/TheScaler. A transparent result cannot be a JPG, so it is saved as PNG instead. */
 fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap): Uri {
-    val (ext, mime, fmt) = when (o.format) {
+    val format = if (b.hasAlpha() && o.format == "JPG") "PNG" else o.format
+    val (ext, mime, fmt) = when (format) {
         "JPG" -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
         "WEBP" -> Triple("webp", "image/webp", if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP)
         else -> Triple("png", "image/png", Bitmap.CompressFormat.PNG)
@@ -182,10 +304,12 @@ fun save(c: Context, b: Bitmap, o: Opts, original: Bitmap): Uri {
     }
     val uri = checkNotNull(c.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v))
     checkNotNull(c.contentResolver.openOutputStream(uri)).use { check(b.compress(fmt, o.quality, it)) }
-    // Keep the original so the gallery can show before/after later.
+    // Keep a copy of the original so the gallery can show before/after later (reduced when it is huge).
+    val kept = previewOf(original, ORIGINAL_PIXELS)
     File(c.filesDir, "originals").apply { mkdirs() }.let { d ->
-        File(d, "$name.png").outputStream().use { original.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(d, "$name.png").outputStream().use { kept.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    if (kept !== original) kept.recycle()
     return uri
 }
 
@@ -205,9 +329,20 @@ fun listUpscaled(c: Context): List<Item> {
 
 class Item(val uri: Uri, val name: String, val width: Int = 0, val height: Int = 0)
 
-fun decodeFull(c: Context, uri: Uri): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
-        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val m = maxOf(info.size.width, info.size.height)
-        if (m > 4096) d.setTargetSize(info.size.width * 4096 / m, info.size.height * 4096 / m)
+/** Deletes results from the gallery together with their stored originals. */
+fun deleteItems(c: Context, items: List<Item>) {
+    for (it in items) {
+        runCatching { c.contentResolver.delete(it.uri, null, null) }
+        originalFile(c, it.name).delete()
     }
+}
+
+/** [which]: WallpaperManager.FLAG_SYSTEM (home), FLAG_LOCK, or both or-ed together. */
+fun setWallpaper(c: Context, uri: Uri, which: Int): Boolean = runCatching {
+    val wm = WallpaperManager.getInstance(c)
+    if (!wm.isWallpaperSupported || !wm.isSetWallpaperAllowed) return false
+    val bmp = decodeFull(c, uri)
+    wm.setBitmap(bmp, null, true, which)
+    bmp.recycle()
+    true
+}.getOrDefault(false)

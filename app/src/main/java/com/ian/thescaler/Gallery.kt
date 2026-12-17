@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.app.WallpaperManager
+import android.widget.Toast
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.format.Formatter
@@ -13,7 +15,22 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.material.icons.filled.Check
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,39 +60,114 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Original on the left of a draggable line, upscaled result on the right. */
+/** Light and dark squares behind a transparent image. */
+fun Modifier.checker(show: Boolean): Modifier = if (!show) this else this.drawBehind {
+    val sq = 10.dp.toPx()
+    drawRect(Color.White)
+    val cols = Math.ceil((size.width / sq).toDouble()).toInt()
+    val rows = Math.ceil((size.height / sq).toDouble()).toInt()
+    for (r in 0 until rows) for (c in 0 until cols)
+        if ((r + c) % 2 == 1) drawRect(Color(0xFFD0D0D0), Offset(c * sq, r * sq), ComposeSize(sq, sq))
+}
+
+/**
+ * Original on the left of a draggable line, upscaled result on the right ([before] = null shows just the result).
+ * Pinch (or double-tap) to zoom, drag to move around when zoomed. With one finger and no zoom the page can still scroll,
+ * and the line is dragged from anywhere; once zoomed, only from close to the line.
+ */
 @Composable
-fun Compare(before: Bitmap, after: Bitmap, modifier: Modifier = Modifier) {
+fun Compare(before: Bitmap?, after: Bitmap, modifier: Modifier = Modifier) {
     var split by remember { mutableFloatStateOf(0.5f) }
+    var zoom by remember(after) { mutableFloatStateOf(1f) }
+    var pan by remember(after) { mutableStateOf(Offset.Zero) }
     val accent = MaterialTheme.colorScheme.primary
-    val bi = remember(before) { before.asImageBitmap() }
+    val bi = remember(before) { before?.asImageBitmap() }
     val ai = remember(after) { after.asImageBitmap() }
+    fun clamp(o: Offset, z: Float, w: Float, h: Float) = Offset(o.x.coerceIn(w * (1f - z), 0f), o.y.coerceIn(h * (1f - z), 0f))
+    // Both pictures move together; the line stays where it is on screen.
+    val layer: GraphicsLayerScope.() -> Unit = {
+        scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
+        transformOrigin = TransformOrigin(0f, 0f)
+    }
     Box(
         modifier.fillMaxWidth().aspectRatio(after.width.toFloat() / after.height).clip(RoundedCornerShape(24.dp))
+            .checker(after.hasAlpha())
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(onDragStart = { split = (it.x / size.width).coerceIn(0f, 1f) }) { ch, _ ->
-                    split = (ch.position.x / size.width).coerceIn(0f, 1f)
+                detectTapGestures(onDoubleTap = { p ->
+                    if (zoom > 1.01f) { zoom = 1f; pan = Offset.Zero }
+                    else { val nz = 3f; pan = clamp(p - (p - pan) * (nz / zoom), nz, size.width.toFloat(), size.height.toFloat()); zoom = nz }
+                })
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) continue          // the line is being dragged
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2 || zoom > 1f) {
+                            val z = event.calculateZoom()
+                            val d = event.calculatePan()
+                            if (z != 1f || d != Offset.Zero) {
+                                val c = event.calculateCentroid(useCurrent = false)
+                                val nz = (zoom * z).coerceIn(1f, 8f)
+                                val moved = c - (c - pan) * (nz / zoom) + d
+                                zoom = nz
+                                pan = clamp(moved, nz, size.width.toFloat(), size.height.toFloat())
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
+            .then(if (before == null) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val near = Math.abs(down.position.x - size.width * split) <= 40.dp.toPx()
+                    if (zoom > 1.001f && !near) return@awaitEachGesture
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) break          // a pinch: leave it to the zoom gesture
+                        val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        if (!dragging) {
+                            val dx = ch.position.x - down.position.x
+                            val dy = ch.position.y - down.position.y
+                            if (maxOf(Math.abs(dx), Math.abs(dy)) > viewConfiguration.touchSlop) {
+                                if (Math.abs(dx) > Math.abs(dy)) dragging = true else break   // vertical: the page scrolls
+                            }
+                        }
+                        if (dragging) {
+                            split = (ch.position.x / size.width).coerceIn(0f, 1f)
+                            ch.consume()
+                        }
+                    }
+                }
+            })
     ) {
-        Image(ai, t("Upscaled"), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-        Image(bi, t("Original"), Modifier.fillMaxSize().drawWithClip(split), contentScale = ContentScale.FillBounds)
-        Canvas(Modifier.matchParentSize()) {
-            val x = size.width * split
-            drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
-            drawCircle(Color.White, 18.dp.toPx(), Offset(x, size.height / 2))
-            drawLine(accent, Offset(x - 7.dp.toPx(), size.height / 2), Offset(x + 7.dp.toPx(), size.height / 2), 3.dp.toPx(), StrokeCap.Round)
+        Image(ai, t("Upscaled"), Modifier.fillMaxSize().graphicsLayer(layer), contentScale = ContentScale.FillBounds)
+        if (bi != null) {
+            Box(Modifier.fillMaxSize().drawWithClip(split)) {
+                Image(bi, t("Original"), Modifier.fillMaxSize().graphicsLayer(layer), contentScale = ContentScale.FillBounds)
+            }
+            Canvas(Modifier.matchParentSize()) {
+                val x = size.width * split
+                drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
+                drawCircle(Color.White, 18.dp.toPx(), Offset(x, size.height / 2))
+                drawLine(accent, Offset(x - 7.dp.toPx(), size.height / 2), Offset(x + 7.dp.toPx(), size.height / 2), 3.dp.toPx(), StrokeCap.Round)
+            }
+            Text(
+                t("Before"),
+                Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                Color.White, style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                t("After"),
+                Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                Color.White, style = MaterialTheme.typography.labelMedium
+            )
         }
-        Text(
-            t("Before"),
-            Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 4.dp),
-            Color.White, style = MaterialTheme.typography.labelMedium
-        )
-        Text(
-            t("After"),
-            Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 4.dp),
-            Color.White, style = MaterialTheme.typography.labelMedium
-        )
     }
 }
 
@@ -92,8 +184,12 @@ fun rememberUpscaled(key: Any, limit: Int): List<Item> {
     return list
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Thumb(item: Item, modifier: Modifier, onOpen: (Item) -> Unit, ratio: Float = 1f, corner: androidx.compose.ui.unit.Dp = 20.dp) {
+fun Thumb(
+    item: Item, modifier: Modifier, onOpen: (Item) -> Unit, ratio: Float = 1f, corner: androidx.compose.ui.unit.Dp = 20.dp,
+    selectMode: Boolean = false, selected: Boolean = false, onLongPress: (() -> Unit)? = null,
+) {
     val c = LocalContext.current.applicationContext
     val cs = MaterialTheme.colorScheme
     val thumb by produceState<Bitmap?>(null, item.uri) {
@@ -107,7 +203,10 @@ fun Thumb(item: Item, modifier: Modifier, onOpen: (Item) -> Unit, ratio: Float =
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier.aspectRatio(ratio).pressScale(src, 0.96f).glass(RoundedCornerShape(corner), tint = cs.surfaceVariant, alphaOverride = 0.5f)
-            .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current) { onOpen(item) }
+            .combinedClickable(
+                interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current,
+                onLongClick = onLongPress, onClick = { onOpen(item) }
+            )
     ) {
         thumb?.let { bmp ->
             Image(
@@ -116,7 +215,29 @@ fun Thumb(item: Item, modifier: Modifier, onOpen: (Item) -> Unit, ratio: Float =
                 contentScale = ContentScale.Crop
             )
         }
+        if (selectMode) {
+            if (selected) Box(
+                Modifier.matchParentSize().clip(RoundedCornerShape(corner)).background(cs.primary.copy(alpha = 0.25f))
+                    .border(3.dp, cs.primary, RoundedCornerShape(corner))
+            )
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape)
+                    .background(if (selected) cs.primary else Color.Black.copy(alpha = 0.35f)).border(2.dp, Color.White, CircleShape),
+                Alignment.Center
+            ) { if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = cs.onPrimary) }
+        }
     }
+}
+
+/** Share one image, or several at once. */
+fun shareItems(ctx: Context, items: List<Item>) {
+    if (items.isEmpty()) return
+    val c = ctx.applicationContext
+    val intent = if (items.size == 1)
+        Intent(Intent.ACTION_SEND).setType(c.contentResolver.getType(items[0].uri) ?: "image/*").putExtra(Intent.EXTRA_STREAM, items[0].uri)
+    else
+        Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(items.map { it.uri }))
+    ctx.startActivity(Intent.createChooser(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** File details shown under the preview. */
@@ -212,20 +333,17 @@ fun Viewer(item: Item, onClose: () -> Unit) {
     var info by remember { mutableStateOf<ImageInfo?>(null) }
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    var wallpaper by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(item) {
         withContext(Dispatchers.IO) {
             info = runCatching { imageInfo(c, item) }.getOrNull()
             modelLabel = modelLabelFor(c, item.name)
             after = runCatching { decodeFull(c, item.uri) }.getOrNull()
-            before = originalFile(c, item.name).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+            before = originalFile(c, item.name).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }?.let { previewOf(it) }
         }
     }
-    fun share() = ctx.startActivity(
-        Intent.createChooser(
-            Intent(Intent.ACTION_SEND).setType(c.contentResolver.getType(item.uri) ?: "image/*")
-                .putExtra(Intent.EXTRA_STREAM, item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
+    fun share() = shareItems(ctx, listOf(item))
 
     Column(Modifier.fillMaxSize()) {
         // Top bar: back on the left, share and delete on the right.
@@ -240,21 +358,44 @@ fun Viewer(item: Item, onClose: () -> Unit) {
                 a == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 b != null -> {
                     Compare(b, a)
-                    Text(t("Drag the line to compare"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(t("Drag the line to compare · pinch to zoom"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 else -> {
-                    Image(
-                        remember(a) { a.asImageBitmap() }, item.name,
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), contentScale = ContentScale.FillWidth
-                    )
+                    Compare(null, a)
                     Text(t("Original not available for this image"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
+            if (a != null) PrimaryButton(t("Set as wallpaper"), Modifier.fillMaxWidth(), onClick = { wallpaper = true })
             // Model pill, then the file details.
             modelLabel?.let { Pill(it) }
             info?.let { DetailsCard(it) }
         }
     }
+
+    if (wallpaper) AlertDialog(
+        onDismissRequest = { wallpaper = false },
+        title = { Text(t("Set as wallpaper")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("Choose where to use this image"), color = cs.onSurfaceVariant)
+                listOf(
+                    t("Home screen") to WallpaperManager.FLAG_SYSTEM,
+                    t("Lock screen") to WallpaperManager.FLAG_LOCK,
+                    t("Both") to (WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK),
+                ).forEach { (label, flag) ->
+                    FilledTonalButton({
+                        wallpaper = false
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { setWallpaper(c, item.uri, flag) }
+                            Toast.makeText(c, t(if (ok) "Wallpaper set" else "Couldn't set the wallpaper"), Toast.LENGTH_SHORT).show()
+                        }
+                    }, Modifier.fillMaxWidth()) { Text(label) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton({ wallpaper = false }) { Text(t("Cancel")) } }
+    )
 
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },

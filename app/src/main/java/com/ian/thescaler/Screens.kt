@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -233,11 +234,30 @@ fun HomeScreen(
 // ------------------------------------------------------------------ History
 
 @Composable
-fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp) {
+fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChanged: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val c = ctx.applicationContext
+    val scope = rememberCoroutineScope()
     val list = rememberUpscaled(refresh, 500)
+    var selected by remember { mutableStateOf(setOf<String>()) }       // uri strings of the chosen images
+    var confirm by remember { mutableStateOf(false) }
+    LaunchedEffect(list) { val ids = list.map { it.uri.toString() }.toSet(); selected = selected.intersect(ids) }
+    val selecting = selected.isNotEmpty()
+    val chosen = list.filter { it.uri.toString() in selected }
+    BackHandler(selecting) { selected = emptySet() }
+    fun toggle(item: Item) {
+        val k = item.uri.toString()
+        selected = if (k in selected) selected - k else selected + k
+    }
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(
+        if (selecting) {
+            TopRow(t("%d selected", selected.size), { selected = emptySet() }) {
+                GlassIconButton({ selected = list.map { it.uri.toString() }.toSet() }) { Icon(Icons.Filled.CheckCircle, t("Select all"), tint = cs.onSurface) }
+                GlassIconButton({ shareItems(ctx, chosen) }) { Icon(Icons.Filled.Share, t("Share"), tint = cs.onSurface) }
+                GlassIconButton({ confirm = true }) { Icon(Icons.Filled.Delete, t("Delete"), tint = cs.onSurface) }
+            }
+        } else ScreenTitle(
             t("History"), t(if (list.size == 1) "%d upscaled image" else "%d upscaled images", list.size),
             Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
         )
@@ -253,13 +273,30 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp
             ) {
                 items(list.size, key = { list[it].uri.toString() }) { i ->
-                    val it = list[i]
-                    val ratio = if (it.width > 0 && it.height > 0) (it.width.toFloat() / it.height).coerceIn(0.6f, 1.7f) else 1f
-                    Thumb(it, Modifier.fillMaxWidth(), onOpen, ratio, 24.dp)
+                    val item = list[i]
+                    val ratio = if (item.width > 0 && item.height > 0) (item.width.toFloat() / item.height).coerceIn(0.6f, 1.7f) else 1f
+                    Thumb(
+                        item, Modifier.fillMaxWidth(), { if (selecting) toggle(it) else onOpen(it) }, ratio, 24.dp,
+                        selectMode = selecting, selected = item.uri.toString() in selected, onLongPress = { toggle(item) }
+                    )
                 }
             }
         }
     }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(t(if (chosen.size == 1) "Delete this image?" else "Delete %d images?", chosen.size)) },
+        text = { Text(t(if (chosen.size == 1) "It will be removed from your gallery and can't be restored." else "They will be removed from your gallery and can't be restored.")) },
+        confirmButton = {
+            TextButton({
+                confirm = false
+                val doomed = chosen
+                selected = emptySet()
+                scope.launch { withContext(Dispatchers.IO) { deleteItems(c, doomed) }; onChanged() }
+            }) { Text(t("Delete")) }
+        },
+        dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel")) } }
+    )
 }
 
 // ------------------------------------------------------------------ Settings
@@ -419,7 +456,8 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
 
 @Composable
 fun EditorScreen(
-    count: Int, before: Bitmap?, models: List<Model>, model: Model, onModel: (Model) -> Unit,
+    count: Int, before: Bitmap?, srcW: Int, srcH: Int, models: List<Model>, model: Model, onModel: (Model) -> Unit,
+    activePresetId: String?, onPreset: (Preset) -> Unit,
     outScale: Int, onScale: (Int) -> Unit,
     targetMode: Int, onTargetMode: (Int) -> Unit, targetPx: Int, onTargetPx: (Int) -> Unit,
     busy: Boolean, message: String,
@@ -479,8 +517,8 @@ fun EditorScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
                     }
-                    if (before != null) {
-                        val r = outputSize(before.width, before.height, targetMode, outScale, targetPx)
+                    if (srcW > 0 && srcH > 0) {
+                        val r = outputSize(srcW, srcH, targetMode, outScale, targetPx)
                         Text(
                             t("Result: %d × %d", r.w, r.h),
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
@@ -489,6 +527,17 @@ fun EditorScreen(
                             t("Limited to 4× the size of the image."),
                             style = MaterialTheme.typography.bodySmall, color = cs.primary
                         )
+                        if (r.capped) Text(
+                            t("Limited to %d MP to protect memory.", MAX_OUT_PIXELS / 1_000_000),
+                            style = MaterialTheme.typography.bodySmall, color = cs.primary
+                        )
+                    }
+                    SmallLabel(t("Preset"))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PRESETS.forEach { FilterChip(it.id == activePresetId, { onPreset(it) }, { Text(t(it.label)) }, enabled = !busy) }
+                    }
+                    PRESETS.firstOrNull { it.id == activePresetId }?.let {
+                        Text(t(it.desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                     SmallLabel(t("Model"))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -504,7 +553,8 @@ fun EditorScreen(
 
 @Composable
 fun ResultScreen(
-    before: Bitmap, after: Bitmap, format: String, onFormat: (String) -> Unit, quality: Float, onQuality: (Float) -> Unit,
+    before: Bitmap, after: Bitmap, beforeSize: Pair<Int, Int>, afterSize: Pair<Int, Int>, batch: Boolean,
+    format: String, onFormat: (String) -> Unit, quality: Float, onQuality: (Float) -> Unit,
     busy: Boolean, message: String, saved: Boolean, onBack: () -> Unit, onShare: () -> Unit, onSave: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -517,28 +567,34 @@ fun ResultScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Compare(before, after)
-            Text(t("Drag the line to compare"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Text(t("Drag the line to compare · pinch to zoom"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SmallLabel(t("Resolution upgrade"))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("${before.width} × ${before.height}", color = cs.onSurface)
+                        Text("${beforeSize.first} × ${beforeSize.second}", color = cs.onSurface)
                         Text("→", color = cs.onSurfaceVariant)
-                        Text("${after.width} × ${after.height}", style = MaterialTheme.typography.titleLarge, color = cs.primary)
+                        Text("${afterSize.first} × ${afterSize.second}", style = MaterialTheme.typography.titleLarge, color = cs.primary)
                     }
                     Text(
-                        "%.1f MP → %.1f MP".format(before.width * before.height / 1e6, after.width * after.height / 1e6),
+                        "%.1f MP → %.1f MP".format(beforeSize.first.toLong() * beforeSize.second / 1e6, afterSize.first.toLong() * afterSize.second / 1e6),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                     )
                 }
             }
-            GlassCard(Modifier.fillMaxWidth()) {
+            if (!batch) GlassCard(Modifier.fillMaxWidth()) {
+                // A transparent result cannot be a JPG: it is saved as PNG in that case.
+                val alpha = after.hasAlpha()
+                val shown = if (alpha && format == "JPG") "PNG" else format
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallLabel(t("Format and quality"))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("PNG", "JPG", "WEBP").forEach { FilterChip(format == it, { onFormat(it) }, { Text(if (it == "PNG") t("PNG (lossless)") else it) }) }
+                        listOf("PNG", "JPG", "WEBP").filter { !(alpha && it == "JPG") }.forEach {
+                            FilterChip(shown == it, { onFormat(it) }, { Text(if (it == "PNG") t("PNG (lossless)") else it) })
+                        }
                     }
-                    if (format != "PNG") {
+                    if (alpha) Text(t("Transparent image: saved as PNG or WEBP"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (shown != "PNG") {
                         SmallLabel(t("Quality: %d%%", quality.toInt()))
                         Slider(quality, onQuality, valueRange = 50f..100f)
                     }
