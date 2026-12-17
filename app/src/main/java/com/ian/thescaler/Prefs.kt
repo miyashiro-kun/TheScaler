@@ -64,6 +64,11 @@ class Prefs(c: Context) {
     init { I18n.lang = lang }
     fun updateLang(v: String) { lang = v; I18n.lang = v; sp.edit().putString("lang", v).apply() }
 
+    // Tab transition, stored by enum name
+    var pageFx by mutableStateOf(PageFx.entries.firstOrNull { it.name == sp.getString("pageFx", null) } ?: PageFx.LIQUID)
+        private set
+    fun updatePageFx(v: PageFx) { pageFx = v; sp.edit().putString("pageFx", v.name).apply() }
+
     // Update prompt: build number the user chose to ignore
     var ignoredBuild by mutableIntStateOf(sp.getInt("ignoredBuild", 0))
         private set

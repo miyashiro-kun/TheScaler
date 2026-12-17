@@ -371,6 +371,26 @@ fun SettingsScreen(
             }
         }
 
+        SectionTitle(t("Page transition"))
+        GlassCard(Modifier.fillMaxWidth()) {
+            var menu by remember { mutableStateOf(false) }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("Animation when switching tabs"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Box {
+                    OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) { Text(t(prefs.pageFx.label) + "  ▾") }
+                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(18.dp)) {
+                        PageFx.entries.forEach { fx ->
+                            DropdownMenuItem(
+                                text = { Text(t(fx.label)) },
+                                onClick = { prefs.updatePageFx(fx); menu = false },
+                                trailingIcon = { if (fx == prefs.pageFx) Icon(Icons.Filled.Check, t("Selected"), tint = cs.primary) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         SectionTitle(t("Language"))
         GlassCard(Modifier.fillMaxWidth()) {
             Text(

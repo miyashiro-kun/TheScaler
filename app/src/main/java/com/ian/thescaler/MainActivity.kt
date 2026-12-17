@@ -15,7 +15,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -172,8 +171,8 @@ fun App(prefs: Prefs, incoming: List<Uri> = emptyList(), onIncomingHandled: () -
     AppBackground {
         // ---------- Main tabs ----------
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
-            Crossfade(tab, label = "tab") { t ->
-                when (t) {
+            TabTransition(tab, prefs.pageFx) { page ->
+                when (page) {
                     0 -> HomeScreen(prefs, allModels, model, { selectModel(it) }, { pick() }, { open = it }, { tab = 1 }, refresh, bottomSpace)
                     1 -> HistoryScreen({ open = it }, refresh, bottomSpace) { refresh++ }
                     2 -> SettingsScreen(prefs, allModels, model, { selectModel(it) }, { modelPicker.launch(arrayOf("*/*")) },
