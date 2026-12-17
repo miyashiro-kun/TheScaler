@@ -14,7 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -24,18 +26,37 @@ enum class PageFx(val label: String, val ms: Int) {
     LIQUID("Liquid wave", 800), PORTAL("Neon portal", 700), CUBE("3D cube", 650), FLIP("Card flip", 700),
     WARP("Hyperspace warp", 650), VORTEX("Vortex", 750), GENIE("Magic lamp", 700), JELLY("Jelly swipe", 650),
     SLASH("Blade slash", 750), BLINDS("Wave blinds", 750), DIAMONDS("Diamond burst", 850), GLITCH("Cyber glitch", 600),
+    SUPERNOVA("Supernova blast", 1000),
+    FIREWORKS("Fireworks", 1100),
+    DUST("Stardust dissolve", 1000),
+    STARFIELD("Star jump", 900),
+    FIRE("Wall of fire", 950),
+    LIGHTNING("Lightning rift", 800),
+    SAKURA("Sakura storm", 1100),
+    MATRIX("Digital rain", 950),
+    BUBBLES("Bubble rush", 1000),
+    GALAXY("Galaxy spiral", 1000),
     FADE("Classic fade", 300), RANDOM("Random surprise", 700),
 }
 
 /** Horizontal centre of each bottom bar item, as a fraction of the width. */
 private val TabX = floatArrayOf(0.1f, 0.3f, 0.7f, 0.9f)
 
-private class Pages(var cur: Int, var prev: Int = -1)
+/** False for a page that is kept in memory but is not the current tab. */
+val LocalPageActive = compositionLocalOf { true }
 
+private class Pages(var cur: Int, var prev: Int = -1) {
+    val visited = sortedSetOf(cur)
+}
+
+/**
+ * Visited pages stay composed, so each keeps its scroll position and does not replay its entrance animation.
+ * Only the current page (plus the leaving one, while animating) is placed, i.e. drawn and touchable.
+ */
 @Composable
 fun TabTransition(tab: Int, fx: PageFx, content: @Composable (Int) -> Unit) {
     val pages = remember { Pages(tab) }
-    if (pages.cur != tab) { pages.prev = pages.cur; pages.cur = tab }
+    if (pages.cur != tab) { pages.prev = pages.cur; pages.cur = tab; pages.visited.add(tab) }
     val anim = remember(tab) { Animatable(if (pages.prev < 0) 1f else 0f) }
     val style = remember(tab) { if (fx == PageFx.RANDOM) PageFx.entries.dropLast(2).random() else fx }
     val running by remember(anim) { derivedStateOf { anim.value < 1f } }
@@ -44,26 +65,34 @@ fun TabTransition(tab: Int, fx: PageFx, content: @Composable (Int) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val glow = MaterialTheme.colorScheme.tertiary
     Box(Modifier.fillMaxSize()) {
-        val shown = if (running && pages.prev >= 0) listOf(pages.prev, pages.cur) else listOf(pages.cur)
-        shown.forEach { page ->
+        for (page in pages.visited) {
             key(page) {
-                val m = if (!running) Modifier else Modifier.pageFx(
-                    style, page == pages.cur, if (pages.cur > pages.prev) 1f else -1f, TabX[pages.cur], accent, glow
+                val active = page == pages.cur
+                val visible = active || (running && page == pages.prev)
+                val m = if (!running || !visible) Modifier else Modifier.pageFx(
+                    style, active, if (pages.cur > pages.prev) 1f else -1f, TabX[pages.cur], accent, glow
                 ) { anim.value }
-                Box(Modifier.fillMaxSize().then(m)) { content(page) }
+                Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f).placedIf(visible).then(m)) {
+                    CompositionLocalProvider(LocalPageActive provides active) { content(page) }
+                }
             }
         }
     }
 }
 
+private fun Modifier.placedIf(visible: Boolean) = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    layout(p.width, p.height) { if (visible) p.place(0, 0) }
+}
+
 /** Incoming page is drawn inside [shape], outgoing page outside it, so see-through pages never overlap. */
-private fun Modifier.reveal(incoming: Boolean, shape: DrawScope.() -> Path, deco: DrawScope.() -> Unit = {}) =
+internal fun Modifier.reveal(incoming: Boolean, shape: DrawScope.() -> Path, deco: DrawScope.() -> Unit = {}) =
     drawWithContent {
         clipPath(shape(), if (incoming) ClipOp.Intersect else ClipOp.Difference) { this@drawWithContent.drawContent() }
         if (incoming) deco()
     }
 
-private fun polygon(a: Offset, b: Offset, c: Offset, d: Offset) = Path().apply {
+internal fun polygon(a: Offset, b: Offset, c: Offset, d: Offset) = Path().apply {
     moveTo(a.x, a.y)
     lineTo(b.x, b.y)
     lineTo(c.x, c.y)
@@ -246,5 +275,7 @@ private fun Modifier.pageFx(
         }
 
         PageFx.FADE, PageFx.RANDOM -> graphicsLayer { alpha = if (incoming) eased() else 1f - eased() }
+
+        else -> particleFx(fx, incoming, accent, glow, progress)
     }
 }

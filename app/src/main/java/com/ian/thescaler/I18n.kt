@@ -25,6 +25,16 @@ fun t(key: String, vararg args: Any): String {
 
 // English -> translation. Missing key falls back to English.
 private val ID = mapOf(
+    "Supernova blast" to "Ledakan supernova",
+    "Fireworks" to "Kembang api",
+    "Stardust dissolve" to "Lebur jadi debu",
+    "Star jump" to "Lompatan bintang",
+    "Wall of fire" to "Sapuan api",
+    "Lightning rift" to "Belahan petir",
+    "Sakura storm" to "Badai sakura",
+    "Digital rain" to "Hujan digital",
+    "Bubble rush" to "Serbuan gelembung",
+    "Galaxy spiral" to "Spiral galaksi",
     "Page transition" to "Transisi halaman",
     "Animation when switching tabs" to "Animasi saat pindah tab",
     "Liquid wave" to "Gelombang cair",
@@ -139,6 +149,16 @@ private val ID = mapOf(
 )
 
 private val JV = mapOf(
+    "Supernova blast" to "Jeblugan supernova",
+    "Fireworks" to "Mercon kembang",
+    "Stardust dissolve" to "Ajur dadi bledug",
+    "Star jump" to "Mlumpat lintang",
+    "Wall of fire" to "Sapuan geni",
+    "Lightning rift" to "Sigaran bledheg",
+    "Sakura storm" to "Prahara sakura",
+    "Digital rain" to "Udan digital",
+    "Bubble rush" to "Grudugan umpluk",
+    "Galaxy spiral" to "Puseran galaksi",
     "Page transition" to "Transisi kaca",
     "Animation when switching tabs" to "Animasi nalika pindhah tab",
     "Liquid wave" to "Ombak cuwer",

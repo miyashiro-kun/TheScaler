@@ -245,7 +245,7 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
     LaunchedEffect(list) { val ids = list.map { it.uri.toString() }.toSet(); selected = selected.intersect(ids) }
     val selecting = selected.isNotEmpty()
     val chosen = list.filter { it.uri.toString() in selected }
-    BackHandler(selecting) { selected = emptySet() }
+    BackHandler(selecting && LocalPageActive.current) { selected = emptySet() }
     fun toggle(item: Item) {
         val k = item.uri.toString()
         selected = if (k in selected) selected - k else selected + k
