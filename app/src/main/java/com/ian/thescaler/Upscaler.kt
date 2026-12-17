@@ -57,15 +57,23 @@ object EngineCache {
         idle?.cancel()
         val k = "$id|$scale|$tile|$tta"
         if (handle != 0L && k == key) return handle
-        release()
+        OnnxEngine.release()
+        releaseNative()
         handle = Native.create(param, bin, scale, tile, tta)
         key = if (handle != 0L) k else ""
         return handle
     }
 
-    fun release() {
+    /** Frees only the ncnn GPU engine. */
+    fun releaseNative() {
         if (handle != 0L) Native.destroy(handle)
         handle = 0L; key = ""
+    }
+
+    /** Frees every engine (GPU, ONNX). */
+    fun release() {
+        releaseNative()
+        OnnxEngine.release()
     }
 
     /** Frees the engine (GPU + RAM) after a minute without use. */
@@ -85,10 +93,13 @@ const val PREVIEW_SIDE = 4800
 /** Copy of the original kept next to a result for the before/after view. */
 const val ORIGINAL_PIXELS = 6_000_000
 /** Big images are upscaled in blocks of this size (plus [OVERLAP] on every side that has a neighbour). */
-private const val BLOCK = 1024
-private const val OVERLAP = 16
+internal const val BLOCK = 1024
+internal const val OVERLAP = 16
 
-class Model(val id: String, val label: String, val custom: Boolean) {
+/** NCNN = the GPU engine (Upscayl and custom .param/.bin), ONNX = custom .onnx on the CPU, CLASSIC = instant, no AI. */
+enum class Kind { NCNN, ONNX, CLASSIC }
+
+class Model(val id: String, val label: String, val custom: Boolean, val kind: Kind = Kind.NCNN) {
     // Custom models name their scale like "name-x2" or "name-2x"; default is 4.
     val scale = Regex("""x(\d)|(\d)x""").find(id)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toInt() ?: 4
 }
@@ -132,17 +143,30 @@ val BUILTIN = listOf(
     Model("upscayl-standard-4x", "Upscayl Standard", false), Model("upscayl-lite-4x", "Upscayl Lite", false),
     Model("digital-art-4x", "Digital Art", false), Model("high-fidelity-4x", "High Fidelity", false),
     Model("remacri-4x", "Remacri", false), Model("ultrasharp-4x", "UltraSharp", false),
-    Model("ultramix-balanced-4x", "Ultramix Balanced", false))
+    Model("ultramix-balanced-4x", "Ultramix Balanced", false),
+    Model("classic-lanczos", "Instant (Lanczos)", false, Kind.CLASSIC), Model("classic-anime", "Instant Anime", false, Kind.CLASSIC))
 
 private fun customDir(c: Context) = File(c.filesDir, "custom").apply { mkdirs() }
 
-fun customModels(c: Context) = customDir(c).listFiles { f -> f.extension == "param" && File(f.path.removeSuffix("param") + "bin").exists() }
-    .orEmpty().map { Model(it.nameWithoutExtension, it.nameWithoutExtension + " (custom)", true) }
+fun customModels(c: Context): List<Model> {
+    val all = customDir(c).listFiles().orEmpty()
+    val ncnn = all.filter { f -> f.extension == "param" && File(f.path.removeSuffix("param") + "bin").exists() }
+        .map { Model(it.nameWithoutExtension, it.nameWithoutExtension + " (custom)", true) }
+    val onnx = all.filter { it.extension == "onnx" }
+        .map { Model(it.nameWithoutExtension, it.nameWithoutExtension + " (ONNX)", true, Kind.ONNX) }
+    return ncnn + onnx
+}
 
 /** Import a custom model: pick its .param and .bin files together. */
 fun importModel(c: Context, uris: List<Uri>): Boolean {
     fun name(u: Uri) = c.contentResolver.query(u, null, null, null, null)?.use {
         if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null } ?: ""
+    // A single .onnx file is a complete model on its own.
+    uris.firstOrNull { name(it).endsWith(".onnx", ignoreCase = true) }?.let { u ->
+        val base = name(u).substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._-]"), "_")
+        c.contentResolver.openInputStream(u)!!.use { i -> File(customDir(c), "$base.onnx").outputStream().use { i.copyTo(it) } }
+        return true
+    }
     val p = uris.firstOrNull { name(it).endsWith(".param") } ?: return false
     val b = uris.firstOrNull { name(it).endsWith(".bin") } ?: return false
     val base = name(p).removeSuffix(".param")
@@ -210,9 +234,9 @@ fun previewOf(b: Bitmap, maxPixels: Int = PREVIEW_PIXELS): Bitmap {
 private const val MIN_TILE = 32
 
 /** Boundaries that cut [n] pixels into blocks of about [BLOCK]. A small image stays in one piece. */
-private fun cuts(n: Int): IntArray {
-    if (n <= BLOCK + 2 * OVERLAP) return intArrayOf(0, n)
-    val k = (n + BLOCK - 1) / BLOCK
+internal fun cuts(n: Int, block: Int = BLOCK): IntArray {
+    if (n <= block + 2 * OVERLAP) return intArrayOf(0, n)
+    val k = (n + block - 1) / block
     return IntArray(k + 1) { (it.toLong() * n / k).toInt() }
 }
 
@@ -229,13 +253,22 @@ fun upscale(
     onProgress: (part: Int, parts: Int) -> Unit = { _, _ -> },
     onRetry: (tile: Int) -> Unit = {},
 ): Bitmap {
-    val (param, bin) = files(c, o.model)
+    val kind = o.model.kind
+    val (param, bin) = if (kind == Kind.NCNN) files(c, o.model) else "" to ""
     val s = o.model.scale
     val failed = t("Upscaling failed. A Vulkan GPU is required, or try a smaller tile size.")
     val noMemory = t("Not enough memory for this size. Try a smaller output size.")
     val r = outputSize(src.width, src.height, o.targetMode, o.outScale, o.targetPx)
     val out = try { Bitmap.createBitmap(r.w, r.h, Bitmap.Config.ARGB_8888) } catch (e: OutOfMemoryError) { throw IllegalStateException(noMemory) }
     try {
+        if (kind == Kind.CLASSIC) {
+            // No AI: resized straight to the wanted size, so there is no 4× detour.
+            val alpha = Native.hasTransparency(src)
+            classicUpscale(src, out, if (o.model.id == "classic-anime") ClassicStyle.Anime else ClassicStyle.Lanczos, alpha, onProgress)
+            out.setHasAlpha(alpha)
+            return out
+        }
+        if (kind == Kind.ONNX) OnnxEngine.acquire(c, o.model)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         val xs = cuts(src.width)
@@ -255,21 +288,28 @@ fun upscale(
             val ey0 = maxOf(0, y0 - OVERLAP); val ey1 = minOf(src.height, y1 + OVERLAP)
             val block = if (ex0 == 0 && ey0 == 0 && ex1 == src.width && ey1 == src.height) src
                         else Bitmap.createBitmap(src, ex0, ey0, ex1 - ex0, ey1 - ey0)
-            val big = Bitmap.createBitmap(block.width * s, block.height * s, Bitmap.Config.ARGB_8888)
-            while (true) {
-                val h = EngineCache.acquire(param, bin, o.model.id, s, tile, o.tta)
-                check(h != 0L) { failed }
-                val code = Native.run(h, block, big)
-                if (code == 0) break
-                EngineCache.release()                       // a failed or cancelled engine is not reused
-                check(code != -2) { "cancelled" }
-                check(tile > MIN_TILE) { failed }
-                tile = (tile / 2).coerceAtLeast(MIN_TILE)
-                onRetry(tile)
+            val big: Bitmap
+            var sUsed = s
+            if (kind == Kind.ONNX) {
+                big = OnnxEngine.run(block, o.tile)
+                sUsed = big.width / block.width             // the model decides its own scale
+            } else {
+                big = Bitmap.createBitmap(block.width * s, block.height * s, Bitmap.Config.ARGB_8888)
+                while (true) {
+                    val h = EngineCache.acquire(param, bin, o.model.id, s, tile, o.tta)
+                    check(h != 0L) { failed }
+                    val code = Native.run(h, block, big)
+                    if (code == 0) break
+                    EngineCache.release()                       // a failed or cancelled engine is not reused
+                    check(code != -2) { "cancelled" }
+                    check(tile > MIN_TILE) { failed }
+                    tile = (tile / 2).coerceAtLeast(MIN_TILE)
+                    onRetry(tile)
+                }
             }
             // Only the centre of the block is kept: the margin was there to give the edges their context.
             canvas.drawBitmap(
-                big, Rect((x0 - ex0) * s, (y0 - ey0) * s, (x1 - ex0) * s, (y1 - ey0) * s),
+                big, Rect((x0 - ex0) * sUsed, (y0 - ey0) * sUsed, (x1 - ex0) * sUsed, (y1 - ey0) * sUsed),
                 Rect(edgeX(x0), edgeY(y0), edgeX(x1), edgeY(y1)), paint
             )
             big.recycle()

@@ -87,11 +87,11 @@ fun ModelCard(m: Model, index: Int, selected: Boolean, onClick: () -> Unit) {
                         m.label.removeSuffix(" (custom)"), maxLines = 2, color = cs.onSurface,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                     )
-                    Text(DESC[m.id]?.let { t(it) } ?: t("Custom model"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(DESC[m.id]?.let { t(it) } ?: if (m.kind == Kind.ONNX) t("Custom ONNX model") else t("Custom model"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "${m.scale}×", color = cs.primary, style = MaterialTheme.typography.labelLarge,
+                        when (m.kind) { Kind.CLASSIC -> "Auto"; Kind.ONNX -> "ONNX"; else -> "${m.scale}×" }, color = cs.primary, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.background(cs.primary.copy(alpha = 0.12f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                     if (selected) Icon(Icons.Filled.CheckCircle, t("Selected"), tint = cs.primary, modifier = Modifier.size(18.dp))
@@ -273,7 +273,8 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
         val k = item.uri.toString()
         selected = if (k in selected) selected - k else selected + k
     }
-    Column(Modifier.fillMaxSize()) {
+    val land = isLandscape()
+    val header: @Composable () -> Unit = {
         if (selecting) {
             TopRow(t("%d selected", selected.size), { selected = emptySet() }) {
                 GlassIconButton({ selected = list.map { it.uri.toString() }.toSet() }) { Icon(Icons.Filled.CheckCircle, t("Select all"), tint = cs.onSurface) }
@@ -284,6 +285,8 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
             t("History"), t(if (list.size == 1) "%d upscaled image" else "%d upscaled images", list.size),
             Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
         )
+    }
+    val gridContent: @Composable (Modifier) -> Unit = { mod ->
         if (list.isEmpty()) {
             GlassCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
                 Text(t("No upscaled images yet. Tap + to choose photos."), Modifier.padding(20.dp), color = cs.onSurfaceVariant)
@@ -291,7 +294,7 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
         } else {
             // Masonry: columns of different-height tiles, each following its image's aspect ratio.
             LazyVerticalStaggeredGrid(
-                StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxWidth().weight(1f), state = LocalUiState.current.historyGrid,
+                StaggeredGridCells.Adaptive(150.dp), mod, state = LocalUiState.current.historyGrid,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp
             ) {
@@ -304,6 +307,18 @@ fun HistoryScreen(onOpen: (Item) -> Unit, refresh: Int, bottomSpace: Dp, onChang
                     )
                 }
             }
+        }
+    }
+    if (land) {
+        // Landscape: title and selection actions on the left, the picture grid on the right.
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(0.36f).fillMaxHeight()) { header() }
+            Box(Modifier.weight(0.64f).fillMaxHeight()) { gridContent(Modifier.fillMaxSize()) }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            header()
+            gridContent(Modifier.fillMaxWidth().weight(1f))
         }
     }
     if (confirm) AlertDialog(
@@ -332,18 +347,15 @@ fun SettingsScreen(
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.settingsScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        ScreenTitle(t("Settings"), t("Models and performance"))
+    val land = isLandscape()
+    val left: @Composable ColumnScope.() -> Unit = {
 
         SectionTitle(t("Models"))
         GlassCard(Modifier.fillMaxWidth()) {
             models.forEach { m ->
                 ListItem(
                     headlineContent = { Text(m.label) },
-                    supportingContent = { Text(DESC[m.id]?.let { t(it) } ?: t("Custom model, %d×", m.scale)) },
+                    supportingContent = { Text(DESC[m.id]?.let { t(it) } ?: if (m.kind == Kind.ONNX) t("Custom ONNX model") else t("Custom model, %d×", m.scale)) },
                     leadingContent = { RadioButton(m.id == selected.id, { onSelect(m) }) },
                     trailingContent = {
                         if (m.custom) IconButton({ onDelete(m) }, enabled = !busy) { Icon(Icons.Filled.Delete, t("Delete model")) }
@@ -352,7 +364,7 @@ fun SettingsScreen(
                     modifier = Modifier.clickable { onSelect(m) }
                 )
             }
-            FilledTonalButton(onImport, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy) { Text(t("Import custom model (.param + .bin)")) }
+            FilledTonalButton(onImport, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy) { Text(t("Import custom model (.param + .bin or .onnx)")) }
             Text(
                 t("For models that are not 4×, put x2 or 2x in the file name. %s", message),
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -375,7 +387,8 @@ fun SettingsScreen(
                 }
             }
         }
-
+    }
+    val right: @Composable ColumnScope.() -> Unit = {
         SectionTitle(t("Output"))
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -447,6 +460,33 @@ fun SettingsScreen(
         SectionTitle(t("Updates"))
         UpdateCard()
     }
+    if (land) {
+        // Landscape: models and performance on the left, everything else on the right.
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(LocalUiState.current.settingsScroll)
+                    .padding(start = 20.dp, end = 10.dp).padding(top = 12.dp, bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ScreenTitle(t("Settings"), t("Models and performance"))
+                left()
+            }
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(14.dp), content = right
+            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(LocalUiState.current.settingsScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ScreenTitle(t("Settings"), t("Models and performance"))
+            left()
+            right()
+        }
+    }
 }
 
 // ------------------------------------------------------------------ Theme
@@ -456,11 +496,8 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
     val cs = MaterialTheme.colorScheme
     val canDynamic = Build.VERSION.SDK_INT >= 31
     val dyn = prefs.dynamic && canDynamic
-    Column(
-        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.themeScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        ScreenTitle(t("Theme"), t("Make it yours"))
+    val land = isLandscape()
+    val left: @Composable ColumnScope.() -> Unit = {
 
         SectionTitle(t("Mode"))
         Segmented(listOf(t("System"), t("Light"), t("Dark")), prefs.mode, { prefs.updateMode(it) })
@@ -476,7 +513,8 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
                 Switch(prefs.dynamic, { prefs.updateDynamic(it) })
             }
         }
-
+    }
+    val right: @Composable ColumnScope.() -> Unit = {
         SectionTitle(t("Look"))
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -492,6 +530,33 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
             }
         }
         TextButton({ prefs.resetTheme() }) { Text(t("Reset theme")) }
+    }
+    if (land) {
+        // Landscape: mode and accent colour on the left, look and reset on the right.
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(LocalUiState.current.themeScroll)
+                    .padding(start = 20.dp, end = 10.dp).padding(top = 12.dp, bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ScreenTitle(t("Theme"), t("Make it yours"))
+                left()
+            }
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(14.dp), content = right
+            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(LocalUiState.current.themeScroll).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ScreenTitle(t("Theme"), t("Make it yours"))
+            left()
+            right()
+        }
     }
 }
 

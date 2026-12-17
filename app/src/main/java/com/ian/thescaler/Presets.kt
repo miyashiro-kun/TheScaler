@@ -8,6 +8,7 @@ val PRESETS = listOf(
     Preset("fast", "Fast", "Fast and light", "upscayl-lite-4x", false, 200),
     Preset("art", "Art", "Art and illustration", "digital-art-4x", false, 100),
     Preset("natural", "Natural", "Natural textures", "remacri-4x", false, 100),
+    Preset("instant", "Instant", "No AI: instant, adds no new detail", "classic-lanczos", false, null),
     Preset("max", "Max quality", "Best quality, much slower", "high-fidelity-4x", true, 100),
 )
 

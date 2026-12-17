@@ -100,6 +100,11 @@ private val ID = mapOf(
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpan ke Pictures/TheScaler",
     "Saved to Pictures/TheScaler" to "Disimpan ke Pictures/TheScaler",
     "Saving…" to "Menyimpan…", "Couldn't save the image" to "Gagal menyimpan gambar",
+    "Instant" to "Instan", "No AI: instant, adds no new detail" to "Tanpa AI: instan, tidak menambah detail baru",
+    "No AI: instant, for anime and flat art" to "Tanpa AI: instan, untuk anime dan gambar datar",
+    "Custom ONNX model" to "Model ONNX kustom",
+    "Import custom model (.param + .bin or .onnx)" to "Impor model kustom (.param + .bin atau .onnx)",
+    "Pick both the .param and .bin files, or one .onnx file" to "Pilih file .param dan .bin sekaligus, atau satu file .onnx",
     "Upscaling failed. A Vulkan GPU is required, or try a smaller tile size." to
         "Upscale gagal. Dibutuhkan GPU Vulkan, atau coba ukuran tile yang lebih kecil.",
     "General photos" to "Foto umum", "Fast and light" to "Cepat dan ringan", "Art and illustration" to "Seni dan ilustrasi",
@@ -225,6 +230,11 @@ private val JV = mapOf(
     "Saved %d images to Pictures/TheScaler" to "%d gambar disimpen menyang Pictures/TheScaler",
     "Saved to Pictures/TheScaler" to "Disimpen menyang Pictures/TheScaler",
     "Saving…" to "Nyimpen…", "Couldn't save the image" to "Gagal nyimpen gambar",
+    "Instant" to "Cepet", "No AI: instant, adds no new detail" to "Tanpa AI: cepet, ora nambah detail anyar",
+    "No AI: instant, for anime and flat art" to "Tanpa AI: cepet, kanggo anime lan gambar rata",
+    "Custom ONNX model" to "Model ONNX custom",
+    "Import custom model (.param + .bin or .onnx)" to "Impor model custom (.param + .bin utawa .onnx)",
+    "Pick both the .param and .bin files, or one .onnx file" to "Pilih file .param lan .bin bebarengan, utawa siji file .onnx",
     "Upscaling failed. A Vulkan GPU is required, or try a smaller tile size." to
         "Upscale gagal. Butuh GPU Vulkan, utawa coba ukuran tile sing luwih cilik.",
     "General photos" to "Foto umum", "Fast and light" to "Cepet lan entheng", "Art and illustration" to "Seni lan ilustrasi",

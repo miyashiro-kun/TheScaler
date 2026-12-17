@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
 
 val DESC = mapOf("upscayl-standard-4x" to "General photos", "upscayl-lite-4x" to "Fast and light",
     "digital-art-4x" to "Art and illustration", "high-fidelity-4x" to "Maximum detail",
-    "remacri-4x" to "Natural textures", "ultrasharp-4x" to "Crisp edges", "ultramix-balanced-4x" to "Balanced")
+    "remacri-4x" to "Natural textures", "ultrasharp-4x" to "Crisp edges", "ultramix-balanced-4x" to "Balanced",
+    "classic-lanczos" to "No AI: instant, adds no new detail", "classic-anime" to "No AI: instant, for anime and flat art")
 
 fun mimeOf(f: String) = when (f) { "JPG" -> "image/jpeg"; "WEBP" -> "image/webp"; else -> "image/png" }
 
@@ -132,7 +133,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
     }
     fun deleteModel(m: Model) {
         val d = File(c.filesDir, "custom")
-        File(d, "${m.id}.param").delete(); File(d, "${m.id}.bin").delete()
+        File(d, "${m.id}.param").delete(); File(d, "${m.id}.bin").delete(); File(d, "${m.id}.onnx").delete()
         customs = customModels(c)
         if (model.id == m.id) selectModel(BUILTIN[0])
         message = t("Model removed")
@@ -149,7 +150,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
     }
     val modelPicker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { list ->
         if (list.isNotEmpty()) work {
-            message = if (importModel(c, list)) t("Model imported") else t("Pick both the .param and .bin files")
+            message = if (importModel(c, list)) t("Model imported") else t("Pick both the .param and .bin files, or one .onnx file")
             customs = customModels(c)
         }
     }
@@ -206,7 +207,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
                 onBack = { stage = "" },
                 onReset = { stage = ""; uris = emptyList(); before = null; afterFull?.recycle(); afterFull = null },
                 upscaling = upscaling,
-                onCancel = { runId[0]++; Native.setCancel(true); busy = false; upscaling = false; message = t("Cancelled") },
+                onCancel = { runId[0]++; Cancel.flag = true; Native.setCancel(true); busy = false; upscaling = false; message = t("Cancelled") },
                 onUpscale = {
                     val o = opts()
                     val run = ++runId[0]
@@ -219,7 +220,7 @@ fun App(prefs: Prefs, ui: UiState, incoming: List<Uri> = emptyList(), onIncoming
                             withContext(Dispatchers.Default) {
                                 nativeLock.withLock {
                                     try {
-                                        Native.setCancel(false)          // clear a previous cancel, then re-check ours
+                                        Cancel.flag = false; Native.setCancel(false)          // clear a previous cancel, then re-check ours
                                         if (runId[0] != run) return@withContext
                                         val batch = list.size > 1
                                         for ((i, u) in list.withIndex()) {

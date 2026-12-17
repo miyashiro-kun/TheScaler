@@ -355,30 +355,48 @@ fun Viewer(item: Item, ui: UiState, onClose: () -> Unit) {
     }
     fun share() = shareItems(ctx, listOf(item))
 
-    Column(Modifier.fillMaxSize()) {
+    val a = after
+    val b = before
+    val land = isLandscape()
+    val top: @Composable () -> Unit = {
         // Top bar: back on the left, share and delete on the right.
         TopRow("", onClose) {
             GlassIconButton({ share() }) { Icon(Icons.Filled.Share, t("Share"), tint = cs.onSurface) }
             GlassIconButton({ confirm = true }) { Icon(Icons.Filled.Delete, t("Delete"), tint = cs.onSurface) }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val a = after
-            val b = before
-            when {
-                a == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                b != null -> {
-                    Compare(b, a)
-                    Text(t("Drag the line to compare · pinch to zoom"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
-                else -> {
-                    Compare(null, a)
-                    Text(t("Original not available for this image"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
+    }
+    val rest: @Composable ColumnScope.() -> Unit = {
+        if (a != null) Text(
+            t(if (b != null) "Drag the line to compare · pinch to zoom" else "Original not available for this image"),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+        )
+        if (a != null) PrimaryButton(t("Set as wallpaper"), Modifier.fillMaxWidth(), onClick = { wallpaper = true })
+        // Model pill, then the file details.
+        modelLabel?.let { Pill(it) }
+        info?.let { DetailsCard(it) }
+    }
+    if (land) {
+        // Landscape: the picture fills the left side, the actions and file details sit on the right.
+        Row(Modifier.fillMaxSize().padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp), Alignment.Center) {
+                if (a == null) LinearProgressIndicator(Modifier.fillMaxWidth(0.6f))
+                else Compare(b, a, Modifier.widthIn(max = maxHeight * (a.width.toFloat() / a.height)))
             }
-            if (a != null) PrimaryButton(t("Set as wallpaper"), Modifier.fillMaxWidth(), onClick = { wallpaper = true })
-            // Model pill, then the file details.
-            modelLabel?.let { Pill(it) }
-            info?.let { DetailsCard(it) }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                top()
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp), content = rest
+                )
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            top()
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (a == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else Compare(b, a)
+                rest()
+            }
         }
     }
 
