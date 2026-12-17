@@ -315,7 +315,7 @@ fun TopRow(title: String, onBack: () -> Unit, backEnabled: Boolean = true, actio
 @Composable
 fun Overlay(content: @Composable ColumnScope.() -> Unit) {
     AppBackground(Modifier.pointerInput(Unit) {}) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), content = content)
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding(), content = content)
     }
 }
 

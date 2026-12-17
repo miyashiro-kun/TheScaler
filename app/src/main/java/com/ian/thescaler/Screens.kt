@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -186,10 +188,10 @@ fun HomeScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val recent = rememberUpscaled(refresh, 10)
-    Column(
-        Modifier.fillMaxSize().verticalScroll(LocalUiState.current.homeScroll).padding(top = 12.dp, bottom = bottomSpace),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    val land = isLandscape()
+
+    // Left side in landscape: who you are and the big "choose photos" card.
+    val intro: @Composable ColumnScope.() -> Unit = {
         ProfileHeader(prefs)
         Text(
             t("Make your photos\nsharper"), Modifier.padding(horizontal = 20.dp).enterAnim(0), color = cs.onBackground,
@@ -205,6 +207,9 @@ fun HomeScreen(
                 Orb(Modifier.size(92.dp))
             }
         }
+    }
+    // Right side in landscape: models and recent projects.
+    val lists: @Composable ColumnScope.() -> Unit = {
         SectionTitle(t("Models"), Modifier.padding(horizontal = 20.dp))
         Row(
             Modifier.enterAnim(180).horizontalScroll(LocalUiState.current.modelScroll).padding(horizontal = 20.dp),
@@ -228,6 +233,24 @@ fun HomeScreen(
                 items(recent) { Thumb(it, Modifier.size(130.dp), onOpen) }
             }
         }
+    }
+
+    if (land) {
+        Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(18.dp), content = intro
+            )
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(LocalUiState.current.homeScroll).padding(bottom = bottomSpace),
+                verticalArrangement = Arrangement.spacedBy(18.dp), content = lists
+            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(LocalUiState.current.homeScroll).padding(top = 12.dp, bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) { intro(); lists() }
     }
 }
 
@@ -474,6 +497,11 @@ fun ThemeScreen(prefs: Prefs, bottomSpace: Dp) {
 
 // ------------------------------------------------------------------ Editor and Result
 
+/** True when the screen is wider than tall: screens then split into a left and a right side. */
+@Composable
+fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+
 @Composable
 fun EditorScreen(
     count: Int, before: Bitmap?, srcW: Int, srcH: Int, models: List<Model>, model: Model, onModel: (Model) -> Unit,
@@ -485,89 +513,122 @@ fun EditorScreen(
     onBack: () -> Unit, onReset: () -> Unit, onUpscale: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize()) {
+    val land = isLandscape()
+    val top: @Composable () -> Unit = {
         TopRow(if (count > 1) t("%d images", count) else t("Edit"), onBack, !busy) {
             TextButton(onReset, enabled = !busy) { Text(t("Reset")) }
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(6.dp), Alignment.Center) {
+    }
+    val action: @Composable () -> Unit = {
+        PrimaryButton(t("Upscale now"), Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && before != null, onClick = onUpscale)
+    }
+    // Progress, output size, preset and model: the settings half of the screen.
+    val body: @Composable ColumnScope.() -> Unit = {
+        // Progress sits right under the preview so it is visible even with a very tall image.
+        if (busy) GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (message.isNotEmpty()) Text(message, color = cs.onSurface, style = MaterialTheme.typography.bodyMedium)
+                WavyProgress()
+                if (upscaling) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(onCancel) { Text(t("Cancel")) }
+                }
+            }
+        }
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallLabel(t("Output size"))
+                Segmented(listOf(t("Scale"), t("Width"), t("Longest side")), targetMode, { if (!busy) onTargetMode(it) })
+                if (targetMode == T_SCALE) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3, 4).forEach { FilterChip(outScale == it, { onScale(it) }, { Text(if (it == 4) t("4× (best)") else "$it×") }, enabled = !busy) }
+                    }
+                } else {
+                    // Typed text is kept locally so the cursor does not jump; only valid numbers reach the settings.
+                    var text by remember { mutableStateOf(targetPx.toString()) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1280, 1920, 2560, 3840).forEach {
+                            FilterChip(targetPx == it, { text = it.toString(); onTargetPx(it) }, { Text("$it px") }, enabled = !busy)
+                        }
+                    }
+                    OutlinedTextField(
+                        text, { v ->
+                            text = v.filter(Char::isDigit).take(5)
+                            text.toIntOrNull()?.takeIf { it >= 16 }?.let(onTargetPx)
+                        },
+                        Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                        label = { Text(t("Size in pixels")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                if (srcW > 0 && srcH > 0) {
+                    val r = outputSize(srcW, srcH, targetMode, outScale, targetPx)
+                    Text(
+                        t("Result: %d × %d", r.w, r.h),
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
+                    if (r.limited) Text(
+                        t("Limited to 4× the size of the image."),
+                        style = MaterialTheme.typography.bodySmall, color = cs.primary
+                    )
+                    if (r.capped) Text(
+                        t("Limited to %d MP to protect memory.", MAX_OUT_PIXELS / 1_000_000),
+                        style = MaterialTheme.typography.bodySmall, color = cs.primary
+                    )
+                }
+                SmallLabel(t("Preset"))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PRESETS.forEach { FilterChip(it.id == activePresetId, { onPreset(it) }, { Text(t(it.label)) }, enabled = !busy) }
+                }
+                PRESETS.firstOrNull { it.id == activePresetId }?.let {
+                    Text(t(it.desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                SmallLabel(t("Model"))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    models.forEach { FilterChip(it.id == model.id, { onModel(it) }, { Text(it.label.removeSuffix(" (custom)")) }, enabled = !busy) }
+                }
+            }
+        }
+        if (!busy && message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
+    }
+    if (land) {
+        // Landscape: the picture fills the left side, everything else sits on the right.
+        Row(Modifier.fillMaxSize().padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp).glass(RoundedCornerShape(26.dp)).padding(6.dp), Alignment.Center) {
                 if (before != null) {
                     Image(
                         remember(before) { before.asImageBitmap() }, t("Selected image"),
-                        Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit
                     )
-                } else LinearProgressIndicator(Modifier.fillMaxWidth().padding(40.dp))
+                } else LinearProgressIndicator(Modifier.fillMaxWidth(0.6f))
             }
-            // Progress sits right under the preview so it is visible even with a very tall image.
-            if (busy) GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (message.isNotEmpty()) Text(message, color = cs.onSurface, style = MaterialTheme.typography.bodyMedium)
-                    WavyProgress()
-                    if (upscaling) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        OutlinedButton(onCancel) { Text(t("Cancel")) }
-                    }
-                }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                top()
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp), content = body
+                )
+                action()
             }
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SmallLabel(t("Output size"))
-                    Segmented(listOf(t("Scale"), t("Width"), t("Longest side")), targetMode, { if (!busy) onTargetMode(it) })
-                    if (targetMode == T_SCALE) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1, 2, 3, 4).forEach { FilterChip(outScale == it, { onScale(it) }, { Text(if (it == 4) t("4× (best)") else "$it×") }, enabled = !busy) }
-                        }
-                    } else {
-                        // Typed text is kept locally so the cursor does not jump; only valid numbers reach the settings.
-                        var text by remember { mutableStateOf(targetPx.toString()) }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1280, 1920, 2560, 3840).forEach {
-                                FilterChip(targetPx == it, { text = it.toString(); onTargetPx(it) }, { Text("$it px") }, enabled = !busy)
-                            }
-                        }
-                        OutlinedTextField(
-                            text, { v ->
-                                text = v.filter(Char::isDigit).take(5)
-                                text.toIntOrNull()?.takeIf { it >= 16 }?.let(onTargetPx)
-                            },
-                            Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                            label = { Text(t("Size in pixels")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
-                    if (srcW > 0 && srcH > 0) {
-                        val r = outputSize(srcW, srcH, targetMode, outScale, targetPx)
-                        Text(
-                            t("Result: %d × %d", r.w, r.h),
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                        )
-                        if (r.limited) Text(
-                            t("Limited to 4× the size of the image."),
-                            style = MaterialTheme.typography.bodySmall, color = cs.primary
-                        )
-                        if (r.capped) Text(
-                            t("Limited to %d MP to protect memory.", MAX_OUT_PIXELS / 1_000_000),
-                            style = MaterialTheme.typography.bodySmall, color = cs.primary
-                        )
-                    }
-                    SmallLabel(t("Preset"))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PRESETS.forEach { FilterChip(it.id == activePresetId, { onPreset(it) }, { Text(t(it.label)) }, enabled = !busy) }
-                    }
-                    PRESETS.firstOrNull { it.id == activePresetId }?.let {
-                        Text(t(it.desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                    SmallLabel(t("Model"))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        models.forEach { FilterChip(it.id == model.id, { onModel(it) }, { Text(it.label.removeSuffix(" (custom)")) }, enabled = !busy) }
-                    }
-                }
-            }
-            if (!busy && message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
         }
-        PrimaryButton(t("Upscale now"), Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && before != null, onClick = onUpscale)
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            top()
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(6.dp), Alignment.Center) {
+                    if (before != null) {
+                        Image(
+                            remember(before) { before.asImageBitmap() }, t("Selected image"),
+                            Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit
+                        )
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth().padding(40.dp))
+                }
+                body()
+            }
+            action()
+        }
     }
 }
 
@@ -578,50 +639,79 @@ fun ResultScreen(
     busy: Boolean, message: String, saved: Boolean, onBack: () -> Unit, onShare: () -> Unit, onSave: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize()) {
+    val land = isLandscape()
+    val top: @Composable () -> Unit = {
         TopRow(t("Result ready"), onBack, !busy) {
             GlassIconButton(onShare, enabled = !busy) { Icon(Icons.Filled.Share, t("Share"), tint = cs.onSurface) }
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Compare(before, after)
-            Text(t("Drag the line to compare · pinch to zoom"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SmallLabel(t("Resolution upgrade"))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("${beforeSize.first} × ${beforeSize.second}", color = cs.onSurface)
-                        Text("→", color = cs.onSurfaceVariant)
-                        Text("${afterSize.first} × ${afterSize.second}", style = MaterialTheme.typography.titleLarge, color = cs.primary)
-                    }
-                    Text(
-                        "%.1f MP → %.1f MP".format(beforeSize.first.toLong() * beforeSize.second / 1e6, afterSize.first.toLong() * afterSize.second / 1e6),
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                    )
-                }
-            }
-            if (!batch) GlassCard(Modifier.fillMaxWidth()) {
-                // A transparent result cannot be a JPG: it is saved as PNG in that case.
-                val alpha = after.hasAlpha()
-                val shown = if (alpha && format == "JPG") "PNG" else format
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallLabel(t("Format and quality"))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("PNG", "JPG", "WEBP").filter { !(alpha && it == "JPG") }.forEach {
-                            FilterChip(shown == it, { onFormat(it) }, { Text(if (it == "PNG") t("PNG (lossless)") else it) })
-                        }
-                    }
-                    if (alpha) Text(t("Transparent image: saved as PNG or WEBP"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    if (shown != "PNG") {
-                        SmallLabel(t("Quality: %d%%", quality.toInt()))
-                        Slider(quality, onQuality, valueRange = 50f..100f)
-                    }
-                }
-            }
-            if (message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
-        }
+    }
+    val action: @Composable () -> Unit = {
         PrimaryButton(if (saved) t("Saved") else t("Save to gallery"), Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && !saved, onClick = onSave)
+    }
+    // Hint, resolution card, format and quality: the details half of the screen.
+    val body: @Composable ColumnScope.() -> Unit = {
+        Text(t("Drag the line to compare · pinch to zoom"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SmallLabel(t("Resolution upgrade"))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("${beforeSize.first} × ${beforeSize.second}", color = cs.onSurface)
+                    Text("→", color = cs.onSurfaceVariant)
+                    Text("${afterSize.first} × ${afterSize.second}", style = MaterialTheme.typography.titleLarge, color = cs.primary)
+                }
+                Text(
+                    "%.1f MP → %.1f MP".format(beforeSize.first.toLong() * beforeSize.second / 1e6, afterSize.first.toLong() * afterSize.second / 1e6),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+            }
+        }
+        if (!batch) GlassCard(Modifier.fillMaxWidth()) {
+            // A transparent result cannot be a JPG: it is saved as PNG in that case.
+            val alpha = after.hasAlpha()
+            val shown = if (alpha && format == "JPG") "PNG" else format
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallLabel(t("Format and quality"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("PNG", "JPG", "WEBP").filter { !(alpha && it == "JPG") }.forEach {
+                        FilterChip(shown == it, { onFormat(it) }, { Text(if (it == "PNG") t("PNG (lossless)") else it) })
+                    }
+                }
+                if (alpha) Text(t("Transparent image: saved as PNG or WEBP"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                if (shown != "PNG") {
+                    SmallLabel(t("Quality: %d%%", quality.toInt()))
+                    Slider(quality, onQuality, valueRange = 50f..100f)
+                }
+            }
+        }
+        if (message.isNotEmpty()) Text(message, color = cs.onSurfaceVariant)
+    }
+    if (land) {
+        // Landscape: before/after comparison on the left, details and the save button on the right.
+        Row(Modifier.fillMaxSize().padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp), Alignment.Center) {
+                val ratio = after.width.toFloat() / after.height
+                Compare(before, after, Modifier.widthIn(max = maxHeight * ratio))
+            }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                top()
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp), content = body
+                )
+                action()
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            top()
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Compare(before, after)
+                body()
+            }
+            action()
+        }
     }
 }
