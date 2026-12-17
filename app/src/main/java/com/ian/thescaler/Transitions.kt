@@ -63,9 +63,11 @@ private fun Modifier.reveal(incoming: Boolean, shape: DrawScope.() -> Path, deco
         if (incoming) deco()
     }
 
-private fun polygon(vararg p: Offset) = Path().apply {
-    moveTo(p[0].x, p[0].y)
-    for (i in 1 until p.size) lineTo(p[i].x, p[i].y)
+private fun polygon(a: Offset, b: Offset, c: Offset, d: Offset) = Path().apply {
+    moveTo(a.x, a.y)
+    lineTo(b.x, b.y)
+    lineTo(c.x, c.y)
+    lineTo(d.x, d.y)
     close()
 }
 
